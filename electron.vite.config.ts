@@ -25,9 +25,7 @@ export default defineConfig({
       cssMinify: 'lightningcss',
       rollupOptions: {
         input: {
-          home: resolve(__dirname, 'src/renderer/home.html'),
-          empty: resolve(__dirname, 'src/renderer/empty.html'),
-          repository: resolve(__dirname, 'src/renderer/repository.html')
+          index: resolve(__dirname, 'src/renderer/index.html')
         }
       }
     }

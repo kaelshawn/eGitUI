@@ -1,9 +1,9 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 
-// Custom APIs for renderer
 const api = {
-  selectDirectory: () => ipcRenderer.invoke('select-directory'),
+  selectDirectory: (opts?: { title?: string; defaultPath?: string }) =>
+    ipcRenderer.invoke('select-directory', opts),
   checkDirectory: (opts: { path: string }) => ipcRenderer.invoke('check-directory', opts),
   initRepository: (opts: {
     path: string
@@ -11,12 +11,20 @@ const api = {
     createReadme?: boolean
     initialCommitMessage?: string
   }) => ipcRenderer.invoke('init-repo', opts),
-  gitStatus: (opts: { path: string }) => ipcRenderer.invoke('git-status', opts)
+  git: (method: string, args?: Record<string, unknown>) =>
+    ipcRenderer.invoke('git:invoke', { method, args }),
+  onGitProgress: (
+    callback: (payload: { method: string; progress: { percent: number; total: number } }) => void
+  ): (() => void) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      payload: { method: string; progress: { percent: number; total: number } }
+    ): void => callback(payload)
+    ipcRenderer.on('git:progress', listener)
+    return () => ipcRenderer.removeListener('git:progress', listener)
+  }
 }
 
-// Use `contextBridge` APIs to expose Electron APIs to
-// renderer only if context isolation is enabled, otherwise
-// just add to the DOM global.
 if (process.contextIsolated) {
   try {
     contextBridge.exposeInMainWorld('electron', electronAPI)

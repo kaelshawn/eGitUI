@@ -61,7 +61,7 @@ string(REPLACE "\n" "" NODE_ADDON_API_DIR ${NODE_ADDON_API_DIR})
 string(REPLACE "\"" "" NODE_ADDON_API_DIR ${NODE_ADDON_API_DIR})
 target_include_directories(${PROJECT_NAME} PRIVATE ${NODE_ADDON_API_DIR})
 
-add_definitions(-DNAPI_VERSION=3)
+add_definitions(-DNAPI_VERSION=8)
 
 install(TARGETS ${PROJECT_NAME} 
 LIBRARY DESTINATION "${PROJECT_SOURCE_DIR}/resources/addons/lib"

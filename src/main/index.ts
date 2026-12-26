@@ -1,96 +1,85 @@
 import { app, BrowserWindow, ipcMain, dialog } from 'electron'
 import { basename, join } from 'path'
+import { existsSync, statSync, writeFileSync } from 'fs'
 import { electronApp, optimizer } from '@electron-toolkit/utils'
 import Logger from 'electron-log'
-import fs from 'fs'
-import { execFile } from 'child_process'
-import { createGitRepository } from './utils'
-import { windowManager } from './utils/create-window'
+import { createWindow } from './utils/create-window'
+import {
+  ASYNC_METHODS,
+  SYNC_METHODS,
+  callAsync,
+  callSync,
+  getGitAddon,
+  type AsyncMethod,
+  type SyncMethod
+} from './git-bridge'
 
 const logger = Logger.scope('main')
+
+const syncAllowlist = new Set<string>(SYNC_METHODS)
+const asyncAllowlist = new Set<string>(ASYNC_METHODS)
+const isAsyncMethod = (method: string): method is AsyncMethod => asyncAllowlist.has(method)
+const isSyncMethod = (method: string): method is SyncMethod => syncAllowlist.has(method)
 
 function isGitRepository(path: string): boolean {
   try {
     const gitDir = join(path, '.git')
-    if (fs.existsSync(gitDir) && fs.statSync(gitDir).isDirectory()) {
+    if (existsSync(gitDir) && statSync(gitDir).isDirectory()) {
       return true
     }
-
-    const headPath = join(path, 'HEAD')
-    const objectsPath = join(path, 'objects')
-    return fs.existsSync(headPath) && fs.existsSync(objectsPath)
-  } catch (err) {
-    logger.error('Error checking if directory is a git repository:', err)
+    return existsSync(join(path, 'HEAD')) && existsSync(join(path, 'objects'))
+  } catch {
     return false
   }
 }
 
-function execGitCommand(args: string[], options: { cwd?: string } = {}): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile('git', args, options, (err, stdout, stderr) => {
-      if (err) {
-        reject(err)
-        return
-      }
-      resolve(`${stdout || ''}${stderr || ''}`)
-    })
-  })
+function toMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
 }
 
-// This method will be called when Electron has finished
-// initialization and is ready to create browser windows.
-// Some APIs can only be used after this event occurs.
 app.whenReady().then(() => {
-  // Set app user model id for windows
   electronApp.setAppUserModelId('com.electron-gitextensions')
 
-  // Default open or close DevTools by F12 in development
-  // and ignore CommandOrControl + R in production.
-  // see https://github.com/alex8088/electron-toolkit/tree/master/packages/utils
   app.on('browser-window-created', (_, window) => {
     optimizer.watchWindowShortcuts(window)
   })
 
-  // IPC test
-  ipcMain.on('ping', () => {
-    logger.info('pong 2')
-  })
+  // Verify the native libgit2 addon loads at startup.
+  try {
+    getGitAddon()
+    logger.info('Native git-helper.node addon loaded successfully')
+  } catch (error) {
+    logger.error('Failed to load native addon', error)
+  }
 
-  ipcMain.handle('select-directory', async () => {
-    try {
-      const result = await dialog.showOpenDialog({
-        properties: ['openDirectory']
-      })
-
-      if (result.canceled || !result.filePaths || result.filePaths.length === 0) {
-        return { canceled: true }
+  ipcMain.handle(
+    'select-directory',
+    async (_event, args?: { title?: string; defaultPath?: string }) => {
+      try {
+        const result = await dialog.showOpenDialog({
+          title: args?.title || 'Select directory',
+          defaultPath: args?.defaultPath,
+          properties: ['openDirectory', 'createDirectory']
+        })
+        if (result.canceled || result.filePaths.length === 0) {
+          return { canceled: true }
+        }
+        const selected = result.filePaths[0]
+        return { canceled: false, path: selected, hasGit: isGitRepository(selected) }
+      } catch (error) {
+        logger.error('select-directory error', error)
+        return { canceled: true, error: toMessage(error) }
       }
-
-      const selected = result.filePaths[0]
-      return {
-        canceled: false,
-        path: selected,
-        hasGit: isGitRepository(selected)
-      }
-    } catch (err) {
-      logger.error('select-directory error', err)
-      return { canceled: true, error: (err as GeneralError)?.message ?? String(err) }
     }
-  })
+  )
 
   ipcMain.handle('check-directory', async (_event, args: { path: string }) => {
     try {
-      if (!args?.path) {
-        return { exists: false }
-      }
-      const exists = fs.existsSync(args.path) && fs.statSync(args.path).isDirectory()
-      if (!exists) {
-        return { exists: false }
-      }
-      return { exists: true, path: args.path, hasGit: isGitRepository(args.path) }
-    } catch (err) {
-      logger.error('check-directory error', err)
-      return { exists: false, error: (err as GeneralError)?.message ?? String(err) }
+      if (!args?.path) return { exists: false }
+      const exists = existsSync(args.path) && statSync(args.path).isDirectory()
+      return { exists, path: args.path, hasGit: exists ? isGitRepository(args.path) : false }
+    } catch (error) {
+      return { exists: false, error: toMessage(error) }
     }
   })
 
@@ -106,75 +95,70 @@ app.whenReady().then(() => {
       }
     ) => {
       try {
-        if (!args?.path) {
-          return { success: false, error: 'Path is required.' }
+        if (!args?.path) return { success: false, error: 'Path is required.' }
+        if (!existsSync(args.path) || !statSync(args.path).isDirectory()) {
+          return { success: false, error: 'Directory does not exist.' }
         }
-
-        const repoPath = args.path
-        const stat = fs.existsSync(repoPath) ? fs.statSync(repoPath) : null
-        if (!stat || !stat.isDirectory()) {
-          return { success: false, error: 'Path does not exist or is not a directory.' }
-        }
-
         const bare = Boolean(args.bare)
-        const createReadme = Boolean(args.createReadme) && !bare
-        const initialCommitMessage = args.initialCommitMessage || 'Initial commit'
-
-        logger.info(`Git repository initialized at ${repoPath}. Bare: ${bare}`)
-
-        let stdout = ''
-
-        if (bare) {
-          stdout += await createGitRepository(repoPath)
-        } else {
-          stdout += await createGitRepository(repoPath)
-        }
-        logger.info('Git repository creation stdout:', stdout)
-
-        if (createReadme) {
-          try {
-            const readmePath = join(repoPath, 'README.md')
-            fs.writeFileSync(readmePath, `# ${basename(repoPath)}\n`, 'utf-8')
-            stdout += await execGitCommand(['add', 'README.md'], { cwd: repoPath })
-            stdout += await execGitCommand(['commit', '-m', initialCommitMessage], {
-              cwd: repoPath
-            })
-          } catch (err) {
-            logger.error('create-readme error', err)
-            return { success: false, error: (err as GeneralError)?.message ?? String(err), stdout }
-          }
+        const status = getGitAddon().git_create_repo_api(args.path, bare)
+        if (!String(status).startsWith('Repo Created')) {
+          return { success: false, error: String(status) }
         }
 
-        return { success: true, hasGit: isGitRepository(repoPath), stdout }
-      } catch (err) {
-        logger.error('init-repo error', err)
-        return { success: false, error: (err as GeneralError)?.message ?? String(err) }
+        if (!bare && args.createReadme) {
+          writeFileSync(join(args.path, 'README.md'), `# ${basename(args.path)}\n`, 'utf-8')
+          const opened = callSync<{ repoId: number }>('openRepository', { path: args.path })
+          callSync('stageFiles', { repoId: opened.repoId, paths: [] })
+          callSync('commit', {
+            repoId: opened.repoId,
+            message: args.initialCommitMessage || 'Initial commit',
+            authorName: '',
+            authorEmail: ''
+          })
+          callSync('closeRepository', { repoId: opened.repoId })
+        }
+
+        return { success: true, hasGit: isGitRepository(args.path), path: args.path }
+      } catch (error) {
+        logger.error('init-repo error', error)
+        return { success: false, error: toMessage(error) }
       }
     }
   )
 
-  ipcMain.handle('git-status', async (_event, args: { path: string }) => {
-    logger.info('git-status called with path:', args.path)
-  })
+  // Single gateway for all native libgit2 operations.
+  ipcMain.handle(
+    'git:invoke',
+    async (event, payload: { method: string; args?: Record<string, unknown> }) => {
+      const { method, args = {} } = payload || {}
+      try {
+        if (isAsyncMethod(method)) {
+          const data = await callAsync(method, args, (progress) => {
+            if (!event.sender.isDestroyed()) {
+              event.sender.send('git:progress', { method, progress })
+            }
+          })
+          return { ok: true, data }
+        }
+        if (isSyncMethod(method)) {
+          const data = callSync(method, args)
+          return { ok: true, data }
+        }
+        throw new Error(`Unknown git operation: ${method}`)
+      } catch (error) {
+        logger.warn(`git:invoke ${method} failed:`, toMessage(error))
+        return { ok: false, error: toMessage(error) }
+      }
+    }
+  )
 
-  windowManager.createWindow()
-  windowManager.loadPage('home')
+  createWindow()
 
-  app.on('activate', function () {
-    // On macOS it's common to re-create a window in the app when the
-    // dock icon is clicked and there are no other windows open.
-    if (BrowserWindow.getAllWindows().length === 0) windowManager.createWindow()
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
 })
 
-// Quit when all windows are closed, except on macOS. There, it's common
-// for applications and their menu bar to stay active until the user quits
-// explicitly with Cmd + Q.
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit()
-  }
+  if (process.platform !== 'darwin') app.quit()
 })
-
-// In this file you can include the rest of your app's specific main process
-// code. You can also put them in separate files and require them here.

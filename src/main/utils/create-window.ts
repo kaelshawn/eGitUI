@@ -1,61 +1,64 @@
-import { app, BrowserWindow, ipcMain, shell } from 'electron'
-import { join } from 'path/win32'
+import { BrowserWindow, shell } from 'electron'
+import { join } from 'path'
 import icon from '../../../resources/icon.png?asset'
 
-class WindowManager {
-  _window: Electron.BrowserWindow | null = null
-  static _instance: WindowManager | null = null
-  constructor() {
-    if (app.isReady()) {
-      this.createWindow()
+let mainWindow: BrowserWindow | null = null
+
+export function createWindow(): BrowserWindow {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    return mainWindow
+  }
+
+  mainWindow = new BrowserWindow({
+    width: 1360,
+    height: 860,
+    minWidth: 960,
+    minHeight: 620,
+    show: false,
+    autoHideMenuBar: true,
+    title: 'eGitUI',
+    backgroundColor: '#0d1117',
+    ...(process.platform === 'linux' ? { icon } : {}),
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: false,
+      contextIsolation: true
     }
-  }
-  createWindow(): void {
-    this._window = new BrowserWindow({
-      width: 900,
-      height: 670,
-      show: false,
-      autoHideMenuBar: true,
-      ...(process.platform === 'linux' ? { icon } : {}),
-      webPreferences: {
-        preload: join(__dirname, '../preload/index.js'),
-        sandbox: false
-      }
-    })
-    this._window.on('ready-to-show', () => {
-      this._window!.show()
-    })
+  })
 
-    this._window.webContents.setWindowOpenHandler((details) => {
-      shell.openExternal(details.url)
-      return { action: 'deny' }
-    })
+  mainWindow.on('ready-to-show', () => {
+    mainWindow?.show()
+  })
 
-    ipcMain.on('open-repository', (_event, args: { path: string }) => {
-      if (args?.path) {
-        this.loadPage('repository')
-      } else {
-        this.loadPage('empty')
-      }
-    })
+  mainWindow.webContents.setWindowOpenHandler((details) => {
+    void shell.openExternal(details.url)
+    return { action: 'deny' }
+  })
+
+  mainWindow.webContents.on('console-message', (_event, level, message, line, sourceId) => {
+    console.log(`[renderer:${level}] ${message} (${sourceId}:${line})`)
+  })
+  mainWindow.webContents.on('did-fail-load', (_event, code, description) => {
+    console.error(`[renderer] did-fail-load ${code}: ${description}`)
+  })
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    console.error(`[renderer] gone: ${details.reason} ${details.exitCode}`)
+  })
+
+  const devUrl = process.env['ELECTRON_RENDERER_URL']
+  if (devUrl) {
+    void mainWindow.loadURL(devUrl)
+  } else {
+    void mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
   }
 
-  async loadPage(type: 'home' | 'empty' | 'repository' = 'home'): Promise<void> {
-    if (this._window) {
-      const url = new URL(
-        `${type}.html`,
-        process.env['ELECTRON_RENDERER_URL'] || `file://${join(__dirname, '../renderer/')}`
-      )
-      await this._window.loadURL(url.href)
-    }
-  }
+  mainWindow.on('closed', () => {
+    mainWindow = null
+  })
 
-  static getInstance(): WindowManager {
-    if (!WindowManager._instance) {
-      WindowManager._instance = new WindowManager()
-    }
-    return WindowManager._instance
-  }
+  return mainWindow
 }
 
-export const windowManager = WindowManager.getInstance()
+export function getMainWindow(): BrowserWindow | null {
+  return mainWindow
+}

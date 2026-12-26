@@ -1,111 +1,363 @@
 #include "GitAddonAPI.h"
 
-// Working
-std::string GitAddonAPI::git_status_api(string projectDirectory)
+#include <cstdlib>
+#include <exception>
+#include <iostream>
+#include <utility>
+
+namespace GitAddonAPI
 {
-    git_libgit2_init();
-    string status = "Stats Generated";
-    git_repository *repo = nullptr;
-    int error = git_repository_open(&repo, projectDirectory.c_str());
-
-    if (error == 0)
+    namespace
     {
-        std::cout << "Successfully opened Git repository!\n";
-        git_repository_free(repo);
-    }
-    else
+        Napi::Object Options(const Napi::CallbackInfo &info)
+        {
+            if (info.Length() > 0 && info[0].IsObject()) {
+                return info[0].As<Napi::Object>();
+            }
+            return Napi::Object::New(info.Env());
+        }
+
+        std::string GetString(const Napi::Object &obj, const char *key,
+                              const std::string &fallback = "")
+        {
+            if (obj.Has(key) && obj.Get(key).IsString()) {
+                return obj.Get(key).As<Napi::String>().Utf8Value();
+            }
+            return fallback;
+        }
+
+        int GetInt(const Napi::Object &obj, const char *key, int fallback = 0)
+        {
+            if (obj.Has(key) && obj.Get(key).IsNumber()) {
+                return obj.Get(key).As<Napi::Number>().Int32Value();
+            }
+            return fallback;
+        }
+
+        bool GetBool(const Napi::Object &obj, const char *key, bool fallback = false)
+        {
+            if (obj.Has(key) && obj.Get(key).IsBoolean()) {
+                return obj.Get(key).As<Napi::Boolean>().Value();
+            }
+            return fallback;
+        }
+
+        std::vector<std::string> GetStrings(const Napi::Object &obj, const char *key)
+        {
+            std::vector<std::string> result;
+            if (!obj.Has(key) || !obj.Get(key).IsArray()) {
+                return result;
+            }
+            Napi::Array arr = obj.Get(key).As<Napi::Array>();
+            for (uint32_t i = 0; i < arr.Length(); ++i) {
+                Napi::Value value = arr.Get(i);
+                if (value.IsString()) {
+                    result.push_back(value.As<Napi::String>().Utf8Value());
+                }
+            }
+            return result;
+        }
+
+        template <typename Fn>
+        Napi::Value SyncCall(const Napi::CallbackInfo &info, Fn fn)
+        {
+            Napi::Env env = info.Env();
+            try {
+                return Napi::String::New(env, fn(Options(info)));
+            } catch (const std::exception &e) {
+                Napi::Error::New(env, e.what()).ThrowAsJavaScriptException();
+                return env.Null();
+            }
+        }
+
+        class GitAsyncWorker : public Napi::AsyncWorker
+        {
+        public:
+            GitAsyncWorker(Napi::Env env,
+                           std::function<std::string(const ProgressReporter &)> work,
+                           const Napi::Value &progressCallback)
+                : Napi::AsyncWorker(env, "egitui-git"),
+                  deferred_(Napi::Promise::Deferred::New(env)),
+                  work_(std::move(work))
+            {
+                if (!progressCallback.IsEmpty() && progressCallback.IsFunction()) {
+                    tsfn_ = Napi::ThreadSafeFunction::New(env,
+                                                          progressCallback.As<Napi::Function>(),
+                                                          "egitui-git-progress", 0, 1);
+                    hasProgress_ = true;
+                }
+            }
+
+            void Execute() override
+            {
+                try {
+                    ProgressReporter reporter;
+                    if (hasProgress_) {
+                        reporter = [this](int received, int total) {
+                            int percent = total > 0
+                                              ? static_cast<int>((received * 100) / total)
+                                              : 0;
+                            if (percent < 0) percent = 0;
+                            if (percent > 100) percent = 100;
+                            if (percent == lastPercent_) return;
+                            lastPercent_ = percent;
+                            auto *data = new std::pair<int, int>(percent, total);
+                            tsfn_.NonBlockingCall(
+                                data,
+                                [](Napi::Env env, Napi::Function jsCallback,
+                                   std::pair<int, int> *item) {
+                                    Napi::Object payload = Napi::Object::New(env);
+                                    payload.Set("percent", Napi::Number::New(env, item->first));
+                                    payload.Set("total", Napi::Number::New(env, item->second));
+                                    jsCallback.Call({payload});
+                                    delete item;
+                                });
+                        };
+                    }
+                    result_ = work_(reporter);
+                } catch (const std::exception &e) {
+                    SetError(e.what());
+                }
+            }
+
+            void OnOK() override
+            {
+                ReleaseProgress();
+                deferred_.Resolve(Napi::String::New(Env(), result_));
+            }
+
+            void OnError(const Napi::Error &error) override
+            {
+                ReleaseProgress();
+                deferred_.Reject(error.Value());
+            }
+
+            Napi::Promise Promise() { return deferred_.Promise(); }
+
+        private:
+            void ReleaseProgress()
+            {
+                if (hasProgress_) {
+                    tsfn_.Release();
+                    hasProgress_ = false;
+                }
+            }
+
+            Napi::Promise::Deferred deferred_;
+            std::function<std::string(const ProgressReporter &)> work_;
+            Napi::ThreadSafeFunction tsfn_;
+            bool hasProgress_ = false;
+            int lastPercent_ = -1;
+            std::string result_;
+        };
+
+        // All N-API handles must be read on the JS thread; the returned closure
+        // only captures plain C++ values and is safe to run on the worker thread.
+        using PlainWork = std::function<std::string(const ProgressReporter &)>;
+        Napi::Value RunAsync(
+            const Napi::CallbackInfo &info,
+            std::function<PlainWork(const Napi::Object &)> factory)
+        {
+            PlainWork work = factory(Options(info));
+            Napi::Value progress = info.Length() > 1 ? info[1] : info.Env().Undefined();
+            auto *worker = new GitAsyncWorker(info.Env(), std::move(work), progress);
+            worker->Queue();
+            return worker->Promise();
+        }
+    } // namespace
+
+    void Libgit2ShutdownWrapper()
     {
-        const git_error *e = git_error_last();
-        std::cerr << "Error opening repo: " << (e ? e->message : "Unknown error") << "\n";
-        status = "Error opening repo: " + string(e ? e->message : "Unknown error");
+        (void)git_libgit2_shutdown();
     }
 
-    // Clean up library resources
-    git_libgit2_shutdown();
-    return status;
-}
-
-Napi::String GitAddonAPI::git_status_wrapped(const Napi::CallbackInfo &info)
-{
-    /*
-        Wrapper for git_status_api() function. This wrapper is required to convert
-        c++ datatypes into javascirpt form.
-        This will check if passed arguments is a number.
-    */
-
-    // next-generation-api(Napi) operations
-    Napi::Env env = info.Env();
-
-    // check if there is only one argument and it is a string.
-    if (info.Length() != 1 || !info[0].IsString())
+    Napi::Object Init(Napi::Env env, Napi::Object exports)
     {
-        Napi::TypeError::New(env, "arg1::String expected").ThrowAsJavaScriptException();
+        git_libgit2_init();
+        std::atexit(Libgit2ShutdownWrapper);
+
+        // Legacy API kept for compatibility with the original demo
+        exports.Set("git_status_api", Napi::Function::New(env, [](const Napi::CallbackInfo &info) -> Napi::Value {
+            Napi::Env env = info.Env();
+            if (info.Length() < 1 || !info[0].IsString()) {
+                Napi::TypeError::New(env, "path string expected").ThrowAsJavaScriptException();
+                return env.Null();
+            }
+            return Napi::String::New(env, git_status_api(info[0].As<Napi::String>().Utf8Value()));
+        }));
+
+        exports.Set("git_create_repo_api", Napi::Function::New(env, [](const Napi::CallbackInfo &info) -> Napi::Value {
+            Napi::Env env = info.Env();
+            if (info.Length() < 1 || !info[0].IsString()) {
+                Napi::TypeError::New(env, "path string expected").ThrowAsJavaScriptException();
+                return env.Null();
+            }
+            bool bare = info.Length() > 1 && info[1].IsBoolean() && info[1].As<Napi::Boolean>().Value();
+            return Napi::String::New(env,
+                                     git_create_repo(info[0].As<Napi::String>().Utf8Value(), bare));
+        }));
+
+        exports.Set("openRepository", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return OpenRepository(GetString(opts, "path"));
+            });
+        }));
+
+        exports.Set("closeRepository", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return CloseRepository(GetInt(opts, "repoId", -1));
+            });
+        }));
+
+        exports.Set("getRepositoryInfo", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return GetRepositoryInfo(GetInt(opts, "repoId", -1));
+            });
+        }));
+
+        exports.Set("getConfig", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return GetConfig(GetInt(opts, "repoId", -1));
+            });
+        }));
+
+        exports.Set("getStatus", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return GetStatus(GetInt(opts, "repoId", -1));
+            });
+        }));
+
+        exports.Set("stageFiles", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return StageFiles(GetInt(opts, "repoId", -1), GetStrings(opts, "paths"));
+            });
+        }));
+
+        exports.Set("unstageFiles", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return UnstageFiles(GetInt(opts, "repoId", -1), GetStrings(opts, "paths"));
+            });
+        }));
+
+        exports.Set("discardChanges", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return DiscardChanges(GetInt(opts, "repoId", -1), GetStrings(opts, "paths"));
+            });
+        }));
+
+        exports.Set("commit", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return Commit(GetInt(opts, "repoId", -1), GetString(opts, "message"),
+                              GetString(opts, "authorName"), GetString(opts, "authorEmail"));
+            });
+        }));
+
+        exports.Set("listBranches", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return ListBranches(GetInt(opts, "repoId", -1));
+            });
+        }));
+
+        exports.Set("createBranch", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return CreateBranch(GetInt(opts, "repoId", -1), GetString(opts, "name"),
+                                    GetBool(opts, "checkout", false));
+            });
+        }));
+
+        exports.Set("checkoutBranch", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return CheckoutBranch(GetInt(opts, "repoId", -1), GetString(opts, "name"));
+            });
+        }));
+
+        exports.Set("deleteBranch", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return DeleteBranch(GetInt(opts, "repoId", -1), GetString(opts, "name"),
+                                    GetBool(opts, "force", false));
+            });
+        }));
+
+        exports.Set("listCommits", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return ListCommits(GetInt(opts, "repoId", -1), GetString(opts, "branchName"),
+                                   GetInt(opts, "limit", 50), GetInt(opts, "skip", 0));
+            });
+        }));
+
+        exports.Set("getRemotes", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return GetRemotes(GetInt(opts, "repoId", -1));
+            });
+        }));
+
+        exports.Set("addRemote", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return AddRemote(GetInt(opts, "repoId", -1), GetString(opts, "name"),
+                                 GetString(opts, "url"));
+            });
+        }));
+
+        exports.Set("getDiff", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return GetDiff(GetInt(opts, "repoId", -1), GetString(opts, "mode", "unstaged"),
+                               GetString(opts, "oid"), GetStrings(opts, "paths"));
+            });
+        }));
+
+        exports.Set("clone", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return RunAsync(info, [](const Napi::Object &opts) -> PlainWork {
+                auto url = GetString(opts, "url");
+                auto localPath = GetString(opts, "localPath");
+                auto branch = GetString(opts, "branch");
+                auto username = GetString(opts, "username");
+                auto password = GetString(opts, "password");
+                return [url, localPath, branch, username, password](const ProgressReporter &progress) {
+                    return Clone(url, localPath, branch, username, password, progress);
+                };
+            });
+        }));
+
+        exports.Set("fetch", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return RunAsync(info, [](const Napi::Object &opts) -> PlainWork {
+                auto repoId = GetInt(opts, "repoId", -1);
+                auto remote = GetString(opts, "remote");
+                auto username = GetString(opts, "username");
+                auto password = GetString(opts, "password");
+                return [repoId, remote, username, password](const ProgressReporter &progress) {
+                    return Fetch(repoId, remote, username, password, progress);
+                };
+            });
+        }));
+
+        exports.Set("pull", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return RunAsync(info, [](const Napi::Object &opts) -> PlainWork {
+                auto repoId = GetInt(opts, "repoId", -1);
+                auto remote = GetString(opts, "remote");
+                auto branch = GetString(opts, "branch");
+                auto username = GetString(opts, "username");
+                auto password = GetString(opts, "password");
+                return [repoId, remote, branch, username, password](const ProgressReporter &progress) {
+                    return Pull(repoId, remote, branch, username, password, progress);
+                };
+            });
+        }));
+
+        exports.Set("push", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return RunAsync(info, [](const Napi::Object &opts) -> PlainWork {
+                auto repoId = GetInt(opts, "repoId", -1);
+                auto remote = GetString(opts, "remote");
+                auto branch = GetString(opts, "branch");
+                auto username = GetString(opts, "username");
+                auto password = GetString(opts, "password");
+                return [repoId, remote, branch, username, password](const ProgressReporter &progress) {
+                    return Push(repoId, remote, branch, username, password, progress);
+                };
+            });
+        }));
+
+        return exports;
     }
 
-    // convert c++ datatype to javascripts
-    Napi::String params = info[0].As<Napi::String>();
-
-    // get c++ function return value and return it in javascript
-    Napi::String returnValue = Napi::String::New(env, GitAddonAPI::git_status_api(params.Utf8Value()));
-
-    return returnValue;
-}
-
-std::string GitAddonAPI::git_create_repo(string projectDirectory)
-{
-    git_libgit2_init();
-    string status = "Repo Created";
-    git_repository *repo = nullptr;
-    int error = git_repository_init(&repo, projectDirectory.c_str(), 0);
-
-    if (error == 0)
-    {
-        std::cout << "Successfully created Git repository!\n";
-        git_repository_free(repo);
-    }
-    else
-    {
-        const git_error *e = git_error_last();
-        std::cerr << "Error creating repo: " << (e ? e->message : "Unknown error") << "\n";
-        status = "Error creating repo: " + string(e ? e->message : "Unknown error");
-    }
-
-    // Clean up library resources
-    git_libgit2_shutdown();
-    return status;
-}
-
-Napi::String GitAddonAPI::git_create_repo_wrapped(const Napi::CallbackInfo &info)
-{
-    /*
-        Wrapper for git_create_repo() function. This wrapper is required to convert
-        c++ datatypes into javascirpt form.
-        This will check if passed arguments is a number.
-    */
-
-    // next-generation-api(Napi) operations
-    Napi::Env env = info.Env();
-
-    // check if there is only one argument and it is a string.
-    if (info.Length() != 1 || !info[0].IsString())
-    {
-        Napi::TypeError::New(env, "arg1::String expected").ThrowAsJavaScriptException();
-    }
-
-    // convert c++ datatype to javascripts
-    Napi::String params = info[0].As<Napi::String>();
-
-    // get c++ function return value and return it in javascript
-    Napi::String returnValue = Napi::String::New(env, GitAddonAPI::git_create_repo(params.Utf8Value()));
-
-    return returnValue;
-}
-
-Napi::Object GitAddonAPI::Init(Napi::Env env, Napi::Object exports)
-{
-    // export stats function
-    exports.Set("git_status_api", Napi::Function::New(env, GitAddonAPI::git_status_wrapped));
-    exports.Set("git_create_repo_api", Napi::Function::New(env, GitAddonAPI::git_create_repo_wrapped));
-
-    return exports;
+    NODE_API_MODULE(gitaddon, Init)
 }
