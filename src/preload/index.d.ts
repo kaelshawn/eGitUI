@@ -96,6 +96,95 @@ export interface GitProgress {
   total: number
 }
 
+export interface GitDiffSummaryFile {
+  path: string
+  status: string
+  binary: boolean
+  additions: number
+  deletions: number
+}
+
+export interface CheckoutAnalysis {
+  currentBranch: string
+  targetBranch: string
+  targetIsRemote: boolean
+  ahead: number
+  behind: number
+  needStash: boolean
+  canSwitch: boolean
+  inMerge: boolean
+  hasConflicts: boolean
+  files: GitStatusFile[]
+  blockingFiles: string[]
+}
+
+export interface MergeAnalysis {
+  status: 'up-to-date' | 'fast-forward' | 'normal' | 'not-mergeable'
+  source: string
+  target: string
+  baseOid: string
+  ahead: number
+  behind: number
+  files: GitDiffSummaryFile[]
+}
+
+export interface GitConflictFile {
+  path: string
+  base: string
+  ours: string
+  theirs: string
+  baseOid: string
+  oursOid: string
+  theirsOid: string
+  binary: boolean
+  truncated: boolean
+}
+
+export interface GitConflicts {
+  inMerge: boolean
+  files: GitConflictFile[]
+}
+
+export interface GitStash {
+  index: number
+  message: string
+  oid: string
+  time: number
+  files?: GitStatusFile[]
+}
+
+export type MergeToolId =
+  | 'beyond-compare'
+  | 'p4merge'
+  | 'winmerge'
+  | 'kdiff3'
+  | 'vscode'
+  | 'custom'
+
+export interface MergeToolPreset {
+  id: MergeToolId
+  label: string
+  description: string
+  executable: string
+  args: string
+  outputFile: 'merged' | 'local'
+  detectPaths: string[]
+  detectNames: string[]
+}
+
+export interface AppSettings {
+  mergeTool: MergeToolId
+  executable: string
+  args: string
+  autoLaunch: boolean
+}
+
+export interface MergeToolResult {
+  content: string
+  outputFile: string
+  toolPath: string
+}
+
 declare global {
   interface Window {
     electron: ElectronAPI
@@ -113,6 +202,24 @@ declare global {
         createReadme?: boolean
         initialCommitMessage?: string
       }) => Promise<{ success: boolean; path?: string; hasGit?: boolean; error?: string }>
+      selectFile: (opts?: {
+        title?: string
+        defaultPath?: string
+      }) => Promise<{ canceled: boolean; path?: string; error?: string }>
+      getSettings: () => Promise<{ settings: AppSettings; presets: MergeToolPreset[] }>
+      saveSettings: (patch: Partial<AppSettings>) => Promise<{
+        ok: boolean
+        settings?: AppSettings
+        error?: string
+      }>
+      detectMergeTool: (id: MergeToolId) => Promise<{ found: boolean; path: string }>
+      launchMergeTool: (conflict: {
+        path: string
+        base: string
+        ours: string
+        theirs: string
+        binary?: boolean
+      }) => Promise<{ ok: boolean; data?: MergeToolResult; error?: string }>
       git: <T = unknown>(
         method: string,
         args?: Record<string, unknown>

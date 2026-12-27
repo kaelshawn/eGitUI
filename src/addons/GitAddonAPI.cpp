@@ -241,7 +241,8 @@ namespace GitAddonAPI
 
         exports.Set("discardChanges", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
             return SyncCall(info, [](const Napi::Object &opts) {
-                return DiscardChanges(GetInt(opts, "repoId", -1), GetStrings(opts, "paths"));
+                return DiscardChanges(GetInt(opts, "repoId", -1), GetStrings(opts, "paths"),
+                                      GetBool(opts, "includeUntracked", false));
             });
         }));
 
@@ -302,6 +303,84 @@ namespace GitAddonAPI
             return SyncCall(info, [](const Napi::Object &opts) {
                 return GetDiff(GetInt(opts, "repoId", -1), GetString(opts, "mode", "unstaged"),
                                GetString(opts, "oid"), GetStrings(opts, "paths"));
+            });
+        }));
+
+        exports.Set("analyzeCheckout", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return AnalyzeCheckout(GetInt(opts, "repoId", -1), GetString(opts, "target"));
+            });
+        }));
+
+        exports.Set("analyzeMerge", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return AnalyzeMerge(GetInt(opts, "repoId", -1), GetString(opts, "source"),
+                                    GetString(opts, "target"));
+            });
+        }));
+
+        exports.Set("mergeBranch", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return MergeBranch(GetInt(opts, "repoId", -1), GetString(opts, "source"),
+                                   GetString(opts, "message"));
+            });
+        }));
+
+        exports.Set("getConflicts", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return GetConflicts(GetInt(opts, "repoId", -1));
+            });
+        }));
+
+        exports.Set("resolveConflict", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return ResolveConflict(GetInt(opts, "repoId", -1), GetString(opts, "path"),
+                                       GetString(opts, "choice", "ours"));
+            });
+        }));
+
+        exports.Set("resolveConflictWithContent", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return ResolveConflictWithContent(GetInt(opts, "repoId", -1),
+                                                  GetString(opts, "path"),
+                                                  GetString(opts, "content"));
+            });
+        }));
+
+        exports.Set("continueMerge", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return ContinueMerge(GetInt(opts, "repoId", -1), GetString(opts, "message"));
+            });
+        }));
+
+        exports.Set("abortMerge", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return AbortMerge(GetInt(opts, "repoId", -1));
+            });
+        }));
+
+        exports.Set("stashSave", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return StashSave(GetInt(opts, "repoId", -1), GetString(opts, "message"));
+            });
+        }));
+
+        exports.Set("stashList", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return StashList(GetInt(opts, "repoId", -1));
+            });
+        }));
+
+        exports.Set("stashApply", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return StashApply(GetInt(opts, "repoId", -1), GetInt(opts, "index", 0),
+                                  GetBool(opts, "pop", false));
+            });
+        }));
+
+        exports.Set("stashDrop", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return StashDrop(GetInt(opts, "repoId", -1), GetInt(opts, "index", 0));
             });
         }));
 

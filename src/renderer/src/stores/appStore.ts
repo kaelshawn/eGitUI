@@ -1,12 +1,19 @@
 import { create } from 'zustand'
 import { git } from '../lib/git'
 import type {
+  AppSettings,
+  CheckoutAnalysis,
   GitBranch,
   GitCommit,
   GitConfig,
+  GitConflicts,
   GitDiff,
   GitRepositoryInfo,
-  GitStatus
+  GitStash,
+  GitStatus,
+  MergeAnalysis,
+  MergeToolPreset,
+  MergeToolResult
 } from '../../../preload/index.d'
 
 const RECENT_KEY = 'egitui.recentRepositories'
@@ -41,7 +48,7 @@ function saveRecent(list: string[]): void {
   }
 }
 
-export type MainTab = 'changes' | 'diff' | 'history'
+export type MainTab = 'changes' | 'diff' | 'history' | 'branches'
 export type DiffMode = 'unstaged' | 'staged' | 'commit'
 
 export interface ToastMessage {
@@ -68,8 +75,16 @@ interface AppState {
   progress: { method: string; percent: number; total: number } | null
   toast: ToastMessage | null
   progressBound: boolean
+  settings: AppSettings | null
+  presets: MergeToolPreset[]
+  stashes: GitStash[]
+  conflicts: GitConflicts
 
   bindProgress: () => void
+  loadSettings: () => Promise<void>
+  saveSettings: (patch: Partial<AppSettings>) => Promise<boolean>
+  loadStashes: () => Promise<void>
+  loadConflicts: () => Promise<void>
   notify: (type: ToastMessage['type'], message: string) => void
   clearToast: () => void
   addRecent: (path: string) => void
@@ -83,9 +98,9 @@ interface AppState {
 
   stage: (paths?: string[]) => Promise<void>
   unstage: (paths?: string[]) => Promise<void>
-  discard: (paths?: string[]) => Promise<void>
+  discard: (paths?: string[], includeUntracked?: boolean) => Promise<boolean>
   commit: () => Promise<boolean>
-  checkoutBranch: (name: string) => Promise<void>
+  checkoutBranch: (name: string) => Promise<boolean>
   createBranch: (name: string, checkout: boolean) => Promise<boolean>
   deleteBranch: (name: string) => Promise<boolean>
   addRemote: (name: string, url: string) => Promise<boolean>
@@ -99,6 +114,24 @@ interface AppState {
   fetch: () => Promise<void>
   pull: () => Promise<void>
   push: () => Promise<void>
+
+  analyzeCheckout: (target: string) => Promise<CheckoutAnalysis | null>
+  analyzeMerge: (source: string) => Promise<MergeAnalysis | null>
+  mergeBranch: (source: string, message?: string) => Promise<{ status: string } | null>
+  resolveConflict: (path: string, choice: 'ours' | 'theirs') => Promise<boolean>
+  resolveConflictWithContent: (path: string, content: string) => Promise<boolean>
+  continueMerge: (message?: string) => Promise<boolean>
+  abortMerge: () => Promise<boolean>
+  launchMergeTool: (conflict: {
+    path: string
+    base: string
+    ours: string
+    theirs: string
+    binary?: boolean
+  }) => Promise<MergeToolResult | null>
+  stashSave: (message?: string) => Promise<boolean>
+  stashApply: (index: number, pop: boolean) => Promise<boolean>
+  stashDrop: (index: number) => Promise<boolean>
 }
 
 let toastSeq = 0
@@ -139,6 +172,10 @@ export const useAppStore = create<AppState>((set, get) => {
     progress: null,
     toast: null,
     progressBound: false,
+    settings: null,
+    presets: [],
+    stashes: [],
+    conflicts: { inMerge: false, files: [] },
 
     bindProgress: () => {
       if (get().progressBound) return
@@ -153,6 +190,49 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     clearToast: () => set({ toast: null }),
+
+    loadSettings: async () => {
+      try {
+        const result = await window.api.getSettings()
+        set({ settings: result.settings, presets: result.presets })
+      } catch (error) {
+        get().notify('error', error instanceof Error ? error.message : String(error))
+      }
+    },
+
+    saveSettings: async (patch) => {
+      try {
+        const result = await window.api.saveSettings(patch)
+        if (!result.ok || !result.settings) {
+          get().notify('error', result.error || 'Failed to save settings')
+          return false
+        }
+        set({ settings: result.settings })
+        get().notify('success', '合并工具设置已保存')
+        return true
+      } catch (error) {
+        get().notify('error', error instanceof Error ? error.message : String(error))
+        return false
+      }
+    },
+
+    loadStashes: async () => {
+      const repo = get().repo
+      if (!repo) return
+      const data = await git<GitStash[]>('stashList', { repoId: repo.repoId }).catch(
+        () => [] as GitStash[]
+      )
+      set({ stashes: data })
+    },
+
+    loadConflicts: async () => {
+      const repo = get().repo
+      if (!repo) return
+      const data = await git<GitConflicts>('getConflicts', { repoId: repo.repoId }).catch(
+        () => ({ inMerge: false, files: [] }) as GitConflicts
+      )
+      set({ conflicts: data })
+    },
 
     addRecent: (path) => {
       const recent = [path, ...get().recent.filter((item) => item !== path)].slice(0, 8)
@@ -181,7 +261,9 @@ export const useAppStore = create<AppState>((set, get) => {
         commitMessage: '',
         activeTab: 'changes',
         diffMode: 'unstaged',
-        diffCommitOid: null
+        diffCommitOid: null,
+        stashes: [],
+        conflicts: { inMerge: false, files: [] }
       })
     },
 
@@ -231,6 +313,13 @@ export const useAppStore = create<AppState>((set, get) => {
         repo: info,
         selectedBranch: status.headBranch || info.headBranch || ''
       })
+      const [stashes, conflicts] = await Promise.all([
+        git<GitStash[]>('stashList', { repoId }).catch(() => [] as GitStash[]),
+        git<GitConflicts>('getConflicts', { repoId }).catch(
+          () => ({ inMerge: false, files: [] }) as GitConflicts
+        )
+      ])
+      set({ stashes, conflicts })
     },
 
     loadDiff: async (mode, oid = null) => {
@@ -274,14 +363,20 @@ export const useAppStore = create<AppState>((set, get) => {
       }
     },
 
-    discard: async (paths = []) => {
+    discard: async (paths = [], includeUntracked = false) => {
       const repo = get().repo
-      if (!repo) return
-      const result = await run('discard', 'discardChanges', { repoId: repo.repoId, paths })
+      if (!repo) return false
+      const result = await run('discard', 'discardChanges', {
+        repoId: repo.repoId,
+        paths,
+        includeUntracked
+      })
       if (result) {
         await get().refresh()
         get().notify('success', 'Discarded working tree changes')
+        return true
       }
+      return false
     },
 
     commit: async () => {
@@ -304,12 +399,15 @@ export const useAppStore = create<AppState>((set, get) => {
 
     checkoutBranch: async (name) => {
       const repo = get().repo
-      if (!repo || name === get().selectedBranch) return
+      if (!repo) return false
+      if (name === get().status.headBranch) return true
       const result = await run('checkout', 'checkoutBranch', { repoId: repo.repoId, name })
       if (result) {
         await get().refresh()
         get().notify('success', `Switched to ${name}`)
+        return true
       }
+      return false
     },
 
     createBranch: async (name, checkout) => {
@@ -387,6 +485,163 @@ export const useAppStore = create<AppState>((set, get) => {
         await get().refresh()
         get().notify('success', 'Pushed to remote')
       }
+    },
+
+    analyzeCheckout: async (target) => {
+      const repo = get().repo
+      if (!repo || !target) return null
+      return run<CheckoutAnalysis>('analyzing checkout', 'analyzeCheckout', {
+        repoId: repo.repoId,
+        target
+      })
+    },
+
+    analyzeMerge: async (source) => {
+      const repo = get().repo
+      if (!repo || !source) return null
+      return run<MergeAnalysis>('analyzing merge', 'analyzeMerge', {
+        repoId: repo.repoId,
+        source
+      })
+    },
+
+    mergeBranch: async (source, message = '') => {
+      const repo = get().repo
+      if (!repo || !source) return null
+      const result = await run<{ status: string }>('merging', 'mergeBranch', {
+        repoId: repo.repoId,
+        source,
+        message
+      })
+      if (result) {
+        await get().refresh()
+        const label =
+          result.status === 'conflicts'
+            ? '合并产生冲突，请解决后继续'
+            : result.status === 'up-to-date'
+              ? '当前分支已是最新，无需合并'
+              : `合并完成 (${result.status})`
+        get().notify(result.status === 'conflicts' ? 'info' : 'success', label)
+      }
+      return result
+    },
+
+    resolveConflict: async (path, choice) => {
+      const repo = get().repo
+      if (!repo) return false
+      const result = await run('resolving conflict', 'resolveConflict', {
+        repoId: repo.repoId,
+        path,
+        choice
+      })
+      if (result) {
+        await get().loadConflicts()
+        get().notify('success', `已采用${choice === 'ours' ? '当前分支' : '传入分支'}解决 ${path}`)
+      }
+      return Boolean(result)
+    },
+
+    resolveConflictWithContent: async (path, content) => {
+      const repo = get().repo
+      if (!repo) return false
+      const result = await run('resolving conflict', 'resolveConflictWithContent', {
+        repoId: repo.repoId,
+        path,
+        content
+      })
+      if (result) {
+        await get().loadConflicts()
+        get().notify('success', `已保存 ${path} 的合并结果`)
+      }
+      return Boolean(result)
+    },
+
+    continueMerge: async (message = '') => {
+      const repo = get().repo
+      if (!repo) return false
+      const result = await run('completing merge', 'continueMerge', {
+        repoId: repo.repoId,
+        message
+      })
+      if (result) {
+        await get().refresh()
+        get().notify('success', '合并提交已完成')
+        return true
+      }
+      return false
+    },
+
+    abortMerge: async () => {
+      const repo = get().repo
+      if (!repo) return false
+      const result = await run('aborting merge', 'abortMerge', { repoId: repo.repoId })
+      if (result) {
+        await get().refresh()
+        get().notify('info', '已中止合并并恢复工作区')
+        return true
+      }
+      return false
+    },
+
+    launchMergeTool: async (conflict) => {
+      try {
+        const result = await window.api.launchMergeTool(conflict)
+        if (!result.ok || !result.data) {
+          get().notify('error', result.error || '无法启动外部合并工具')
+          return null
+        }
+        return result.data
+      } catch (error) {
+        get().notify('error', error instanceof Error ? error.message : String(error))
+        return null
+      }
+    },
+
+    stashSave: async (message = '') => {
+      const repo = get().repo
+      if (!repo) return false
+      const result = await run('stashing', 'stashSave', {
+        repoId: repo.repoId,
+        message
+      })
+      if (result) {
+        await get().refresh()
+        get().notify('success', '本地修改已暂存到 Stash')
+        return true
+      }
+      return false
+    },
+
+    stashApply: async (index, pop) => {
+      const repo = get().repo
+      if (!repo) return false
+      const result = await run<{ status?: string }>(pop ? 'popping stash' : 'applying stash', 'stashApply', {
+        repoId: repo.repoId,
+        index,
+        pop
+      })
+      if (result) {
+        await get().refresh()
+        if (result.status === 'conflicts') {
+          get().notify('info', '应用 Stash 产生冲突，请在冲突解决区处理')
+        } else {
+          get().notify('success', pop ? '已弹出并应用 Stash' : '已应用 Stash')
+        }
+        return true
+      }
+      return false
+    },
+
+    stashDrop: async (index) => {
+      const repo = get().repo
+      if (!repo) return false
+      const result = await run('dropping stash', 'stashDrop', { repoId: repo.repoId, index })
+      if (result) {
+        await get().loadStashes()
+        get().notify('info', `已删除 Stash #${index}`)
+        return true
+      }
+      return false
     }
   }
 })

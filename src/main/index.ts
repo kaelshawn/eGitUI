@@ -5,6 +5,15 @@ import { electronApp, optimizer } from '@electron-toolkit/utils'
 import Logger from 'electron-log'
 import { createWindow } from './utils/create-window'
 import {
+  MERGE_TOOL_PRESETS,
+  detectMergeTool,
+  getSettings,
+  saveSettings,
+  type AppSettings,
+  type MergeToolId
+} from './settings'
+import { launchMergeTool, type ConflictPayload } from './merge-tool'
+import {
   ASYNC_METHODS,
   SYNC_METHODS,
   callAsync,
@@ -151,6 +160,46 @@ app.whenReady().then(() => {
       }
     }
   )
+
+  ipcMain.handle('select-file', async (_event, args?: { title?: string; defaultPath?: string }) => {
+    try {
+      const result = await dialog.showOpenDialog({
+        title: args?.title || 'Select executable',
+        defaultPath: args?.defaultPath,
+        properties: ['openFile']
+      })
+      if (result.canceled || result.filePaths.length === 0) return { canceled: true }
+      return { canceled: false, path: result.filePaths[0] }
+    } catch (error) {
+      return { canceled: true, error: toMessage(error) }
+    }
+  })
+
+  ipcMain.handle('settings:get', () => {
+    return { settings: getSettings(), presets: MERGE_TOOL_PRESETS }
+  })
+
+  ipcMain.handle('settings:save', (_event, patch: Partial<AppSettings>) => {
+    try {
+      return { ok: true, settings: saveSettings(patch || {}) }
+    } catch (error) {
+      return { ok: false, error: toMessage(error) }
+    }
+  })
+
+  ipcMain.handle('merge-tool:detect', (_event, args: { id: MergeToolId }) => {
+    return detectMergeTool(args?.id)
+  })
+
+  ipcMain.handle('merge-tool:launch', async (_event, args: { conflict: ConflictPayload }) => {
+    try {
+      const result = await launchMergeTool(getSettings(), args.conflict)
+      return { ok: true, data: result }
+    } catch (error) {
+      logger.warn('merge-tool:launch failed:', toMessage(error))
+      return { ok: false, error: toMessage(error) }
+    }
+  })
 
   createWindow()
 

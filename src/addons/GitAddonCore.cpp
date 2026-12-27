@@ -4,6 +4,8 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 
@@ -558,7 +560,8 @@ namespace GitAddonAPI
         return json.Take();
     }
 
-    std::string DiscardChanges(int repoId, const std::vector<std::string> &paths)
+    std::string DiscardChanges(int repoId, const std::vector<std::string> &paths,
+                               bool includeUntracked)
     {
         git_repository *repo = GetRepositoryManager().Get(repoId);
         if (!repo) {
@@ -573,30 +576,44 @@ namespace GitAddonAPI
                 }
             }
         }
-        if (!targets.empty()) {
+        int discarded = static_cast<int>(targets.size());
+        const char *workdir = git_repository_workdir(repo);
+
+        if (paths.empty()) {
+            // Hard reset to HEAD clears staged, unstaged and conflicted index entries at once.
+            (void)git_repository_state_cleanup(repo);
+            git_object *headObj = nullptr;
+            Check(git_revparse_single(&headObj, repo, "HEAD"), "Unable to resolve HEAD");
+            Check(git_reset(repo, headObj, GIT_RESET_HARD, nullptr), "Unable to discard changes");
+            git_object_free(headObj);
+            if (includeUntracked && workdir) {
+                for (const auto &entry : entries) {
+                    if (entry.flags & GIT_STATUS_WT_NEW) {
+                        std::error_code ec;
+                        std::filesystem::remove(std::string(workdir) + entry.path, ec);
+                    }
+                }
+            }
+        } else if (!targets.empty()) {
             PathSpec spec(targets);
             git_checkout_options opts;
             Check(git_checkout_options_init(&opts, GIT_CHECKOUT_OPTIONS_VERSION), "checkout init");
             opts.checkout_strategy = GIT_CHECKOUT_FORCE | GIT_CHECKOUT_DISABLE_PATHSPEC_MATCH;
-            if (spec.array.count > 0) {
-                opts.paths = spec.array;
-            }
+            opts.paths = spec.array;
             Check(git_checkout_head(repo, &opts), "Unable to discard changes");
-            // Explicitly discarded untracked files are removed from the working tree.
-            if (!paths.empty()) {
-                const char *workdir = git_repository_workdir(repo);
+            if (workdir) {
                 for (const auto &entry : entries) {
                     if ((entry.flags & GIT_STATUS_WT_NEW) &&
-                        std::find(paths.begin(), paths.end(), entry.path) != paths.end() &&
-                        workdir) {
-                        std::remove((std::string(workdir) + entry.path).c_str());
+                        std::find(paths.begin(), paths.end(), entry.path) != paths.end()) {
+                        std::error_code ec;
+                        std::filesystem::remove(std::string(workdir) + entry.path, ec);
                     }
                 }
             }
         }
         JsonBuilder json;
         json.BeginObject();
-        json.PairNum("discarded", static_cast<long long>(targets.size()));
+        json.PairNum("discarded", discarded);
         json.EndObject();
         return json.Take();
     }
@@ -1473,6 +1490,668 @@ namespace GitAddonAPI
             git_repository_free(repo);
             throw;
         }
+    }
+
+    // ---------------------------------------------------------------------------
+    // Branch checkout / merge / conflicts / stash
+    // ---------------------------------------------------------------------------
+    static int ResolveCommitish(git_repository *repo, const std::string &name,
+                                git_commit **out, bool *isRemote = nullptr)
+    {
+        if (isRemote) *isRemote = false;
+        std::vector<std::string> candidates;
+        if (name.empty()) {
+            candidates.push_back("HEAD");
+        } else {
+            candidates.push_back(name);
+            candidates.push_back("refs/heads/" + name);
+            candidates.push_back("refs/remotes/" + name);
+        }
+        for (const auto &candidate : candidates) {
+            git_object *obj = nullptr;
+            if (git_revparse_single(&obj, repo, candidate.c_str()) == 0) {
+                git_object *peeled = nullptr;
+                int err = git_object_peel(&peeled, obj, GIT_OBJ_COMMIT);
+                git_object_free(obj);
+                if (err == 0) {
+                    *out = reinterpret_cast<git_commit *>(peeled);
+                    if (isRemote) {
+                        *isRemote = candidate.rfind("refs/remotes/", 0) == 0 ||
+                                    name.rfind("origin/", 0) == 0;
+                    }
+                    return 0;
+                }
+            }
+        }
+        return GIT_ENOTFOUND;
+    }
+
+    static void ReadAheadBehind(git_repository *repo, const git_oid *local,
+                                const git_oid *remote, size_t &ahead, size_t &behind)
+    {
+        ahead = 0;
+        behind = 0;
+        if (local && remote) {
+            git_graph_ahead_behind(&ahead, &behind, repo, local, remote);
+        }
+    }
+
+    static void AppendDiffSummary(JsonBuilder &json, git_repository *repo,
+                                  const git_oid *fromOid, const git_oid *toOid)
+    {
+        git_tree *fromTree = nullptr, *toTree = nullptr;
+        git_commit *fromCommit = nullptr, *toCommit = nullptr;
+        if (fromOid && git_commit_lookup(&fromCommit, repo, fromOid) == 0) {
+            git_commit_tree(&fromTree, fromCommit);
+        }
+        if (toOid && git_commit_lookup(&toCommit, repo, toOid) == 0) {
+            git_commit_tree(&toTree, toCommit);
+        }
+        git_diff *diff = nullptr;
+        git_diff_options opts;
+        git_diff_options_init(&opts, GIT_DIFF_OPTIONS_VERSION);
+        int err = git_diff_tree_to_tree(&diff, repo, fromTree, toTree, &opts);
+        if (err == 0) {
+            DiffContext ctx;
+            if (git_diff_foreach(diff, DiffFileCb, nullptr, DiffHunkCb, DiffLineCb, &ctx) == 0) {
+                for (const auto &file : ctx.files) {
+                    json.BeginObject();
+                    json.Pair("path", file.path.empty() ? file.oldPath : file.path);
+                    json.Pair("status", DeltaStatusLabel(file.status));
+                    json.PairBool("binary", file.binary);
+                    json.PairNum("additions", file.additions);
+                    json.PairNum("deletions", file.deletions);
+                    json.EndObject();
+                }
+            }
+            git_diff_free(diff);
+        }
+        if (fromTree) git_tree_free(fromTree);
+        if (toTree) git_tree_free(toTree);
+        if (fromCommit) git_commit_free(fromCommit);
+        if (toCommit) git_commit_free(toCommit);
+    }
+
+    static void AppendStatusEntries(JsonBuilder &json, const std::vector<StatusEntry> &entries)
+    {
+        json.BeginArray();
+        for (const auto &entry : entries) {
+            bool staged = (entry.flags & kIndexStatusMask) != 0;
+            bool unstaged = (entry.flags & kWorkdirStatusMask) != 0;
+            json.BeginObject();
+            json.Pair("path", entry.path);
+            json.Pair("status", StatusLabel(entry.flags));
+            json.PairBool("staged", staged);
+            json.PairBool("unstaged", unstaged);
+            json.PairBool("untracked", (entry.flags & GIT_STATUS_WT_NEW) != 0);
+            json.EndObject();
+        }
+        json.EndArray();
+    }
+
+    static std::string BlobContent(git_repository *repo, const git_oid *oid,
+                                   bool &binary, bool &truncated)
+    {
+        binary = false;
+        truncated = false;
+        if (!oid || git_oid_is_zero(oid)) return "";
+        git_blob *blob = nullptr;
+        if (git_blob_lookup(&blob, repo, oid) != 0) return "";
+        const void *raw = git_blob_rawcontent(blob);
+        git_off_t size = git_blob_rawsize(blob);
+        const size_t maxBytes = 256 * 1024;
+        std::string result;
+        if (raw && size > 0) {
+            binary = git_blob_is_binary(blob) == 1;
+            size_t take = static_cast<size_t>(size);
+            if (take > maxBytes) {
+                take = maxBytes;
+                truncated = true;
+            }
+            result.assign(static_cast<const char *>(raw), take);
+        }
+        git_blob_free(blob);
+        return result;
+    }
+
+    static void AppendConflictsJson(JsonBuilder &json, git_repository *repo)
+    {
+        git_index *index = nullptr;
+        if (git_repository_index(&index, repo) != 0) {
+            throw std::runtime_error("Unable to open index");
+        }
+        git_index_conflict_iterator *iter = nullptr;
+        Check(git_index_conflict_iterator_new(&iter, index), "Unable to iterate conflicts");
+
+        json.BeginArray();
+        const git_index_entry *ancestor = nullptr, *our = nullptr, *their = nullptr;
+        while (git_index_conflict_next(&ancestor, &our, &their, iter) == 0) {
+            const git_index_entry *primary = our ? our : (their ? their : ancestor);
+            if (!primary || !primary->path) continue;
+            bool aBin = false, aTrunc = false, oBin = false, oTrunc = false, tBin = false, tTrunc = false;
+            std::string baseText = BlobContent(repo, ancestor ? &ancestor->id : nullptr, aBin, aTrunc);
+            std::string ourText = BlobContent(repo, our ? &our->id : nullptr, oBin, oTrunc);
+            std::string theirText = BlobContent(repo, their ? &their->id : nullptr, tBin, tTrunc);
+            json.BeginObject();
+            json.Pair("path", primary->path);
+            json.Pair("base", baseText);
+            json.Pair("ours", ourText);
+            json.Pair("theirs", theirText);
+            json.Pair("baseOid", ancestor ? OidToString(&ancestor->id) : "");
+            json.Pair("oursOid", our ? OidToString(&our->id) : "");
+            json.Pair("theirsOid", their ? OidToString(&their->id) : "");
+            json.PairBool("binary", aBin || oBin || tBin);
+            json.PairBool("truncated", aTrunc || oTrunc || tTrunc);
+            json.EndObject();
+        }
+        json.EndArray();
+        git_index_conflict_iterator_free(iter);
+        git_index_free(index);
+    }
+
+    static void WriteWorkdirFile(git_repository *repo, const std::string &path,
+                                 const std::string &content)
+    {
+        const char *workdir = git_repository_workdir(repo);
+        if (!workdir) throw std::runtime_error("Bare repository has no working directory");
+        std::string full = std::string(workdir) + path;
+        size_t slash = full.find_last_of("/\\");
+        if (slash != std::string::npos) {
+            std::string dir = full.substr(0, slash);
+            std::filesystem::create_directories(dir);
+        }
+        std::ofstream out(full, std::ios::binary | std::ios::trunc);
+        if (!out) throw std::runtime_error("Unable to write " + path);
+        out.write(content.data(), static_cast<std::streamsize>(content.size()));
+    }
+
+    static std::string CreateMergeCommitFromState(git_repository *repo, std::string message)
+    {
+        git_index *index = nullptr;
+        Check(git_repository_index(&index, repo), "Unable to open index");
+        bool hasConflicts = git_index_has_conflicts(index) == 1;
+        git_index_free(index);
+        if (hasConflicts) {
+            throw std::runtime_error("Conflicts remain unresolved");
+        }
+
+        git_index *writeIndex = nullptr;
+        Check(git_repository_index(&writeIndex, repo), "Unable to open index");
+        git_oid treeOid;
+        Check(git_index_write_tree(&treeOid, writeIndex), "Unable to write merge tree");
+        git_index_free(writeIndex);
+        git_tree *tree = nullptr;
+        Check(git_tree_lookup(&tree, repo, &treeOid), "Unable to lookup merge tree");
+
+        git_object *headObj = nullptr;
+        Check(git_revparse_single(&headObj, repo, "HEAD"), "Unable to resolve HEAD");
+        git_commit *headCommit = reinterpret_cast<git_commit *>(headObj);
+
+        std::vector<git_oid> mergeHeads;
+        auto headCb = [](const git_oid *oid, void *payload) -> int {
+            static_cast<std::vector<git_oid> *>(payload)->push_back(*oid);
+            return 0;
+        };
+        Check(git_repository_mergehead_foreach(repo, headCb, &mergeHeads),
+              "Unable to read MERGE_HEAD");
+        if (mergeHeads.empty()) {
+            git_tree_free(tree);
+            git_object_free(headObj);
+            throw std::runtime_error("No merge in progress");
+        }
+
+        std::vector<git_commit *> parents;
+        parents.push_back(headCommit);
+        for (const auto &oid : mergeHeads) {
+            git_commit *parent = nullptr;
+            if (git_commit_lookup(&parent, repo, &oid) == 0) {
+                parents.push_back(parent);
+            }
+        }
+        git_signature *sig = nullptr;
+        int sigErr = FillSignature(&sig, repo, "", "");
+        git_oid commitOid;
+        int commitErr = sigErr < 0 ? sigErr : 0;
+        if (commitErr == 0) {
+            if (message.empty()) {
+                message = "Merge branch into " + HeadBranchName(repo);
+            }
+            std::vector<const git_commit *> parentPtrs;
+            for (auto *p : parents) parentPtrs.push_back(p);
+            commitErr = git_commit_create(&commitOid, repo, "HEAD", sig, sig, nullptr,
+                                          message.c_str(), tree, parentPtrs.size(),
+                                          parentPtrs.data());
+        }
+        std::string errMsg = commitErr < 0 ? LastGitError("Unable to create merge commit") : "";
+        if (sig) git_signature_free(sig);
+        for (size_t i = 1; i < parents.size(); ++i) git_commit_free(parents[i]);
+        git_tree_free(tree);
+        git_object_free(headObj);
+        if (commitErr < 0) throw std::runtime_error(errMsg);
+        Check(git_repository_state_cleanup(repo), "Unable to finish merge state");
+        return OidToString(&commitOid);
+    }
+
+    std::string AnalyzeCheckout(int repoId, const std::string &target)
+    {
+        git_repository *repo = GetRepositoryManager().Get(repoId);
+        if (!repo) throw std::runtime_error("Repository not found");
+        if (target.empty()) throw std::runtime_error("Target branch is required");
+
+        git_commit *currentCommit = nullptr;
+        git_commit *targetCommit = nullptr;
+        bool targetIsRemote = false;
+        if (git_revparse_single(reinterpret_cast<git_object **>(&currentCommit), repo, "HEAD") != 0) {
+            currentCommit = nullptr;
+        }
+        Check(ResolveCommitish(repo, target, &targetCommit, &targetIsRemote),
+              ("Branch not found: " + target).c_str());
+
+        size_t ahead = 0, behind = 0;
+        ReadAheadBehind(repo, currentCommit ? git_commit_id(currentCommit) : nullptr,
+                        git_commit_id(targetCommit), ahead, behind);
+
+        auto entries = CollectStatus(repo);
+        bool needStash = !entries.empty();
+
+        git_checkout_options opts;
+        Check(git_checkout_options_init(&opts, GIT_CHECKOUT_OPTIONS_VERSION), "checkout init");
+        opts.checkout_strategy = GIT_CHECKOUT_SAFE | GIT_CHECKOUT_DRY_RUN;
+        std::vector<std::string> blockingFiles;
+        opts.notify_flags = GIT_CHECKOUT_NOTIFY_CONFLICT;
+        opts.notify_cb = [](git_checkout_notify_t why, const char *path,
+                            const git_diff_file *, const git_diff_file *, const git_diff_file *,
+                            void *payload) -> int {
+            if (why == GIT_CHECKOUT_NOTIFY_CONFLICT && path) {
+                static_cast<std::vector<std::string> *>(payload)->push_back(path);
+            }
+            return 0;
+        };
+        opts.notify_payload = &blockingFiles;
+        int dryRun = git_checkout_tree(repo, reinterpret_cast<git_object *>(targetCommit), &opts);
+        bool canSwitch = dryRun == 0;
+
+        git_index *index = nullptr;
+        bool hasConflicts = false;
+        if (git_repository_index(&index, repo) == 0) {
+            hasConflicts = git_index_has_conflicts(index) == 1;
+            git_index_free(index);
+        }
+        bool inMerge = git_repository_state(repo) == GIT_REPOSITORY_STATE_MERGE;
+
+        JsonBuilder json;
+        json.BeginObject();
+        json.Pair("currentBranch", HeadBranchName(repo));
+        json.Pair("targetBranch", target);
+        json.PairBool("targetIsRemote", targetIsRemote);
+        json.PairNum("ahead", static_cast<long long>(ahead));
+        json.PairNum("behind", static_cast<long long>(behind));
+        json.PairBool("needStash", needStash);
+        json.PairBool("canSwitch", canSwitch && !inMerge && !hasConflicts);
+        json.PairBool("inMerge", inMerge);
+        json.PairBool("hasConflicts", hasConflicts);
+        json.Key("files");
+        AppendStatusEntries(json, entries);
+        json.Key("blockingFiles");
+        json.BeginArray();
+        for (const auto &path : blockingFiles) json.Str(path);
+        json.EndArray();
+        json.EndObject();
+
+        git_commit_free(targetCommit);
+        if (currentCommit) git_commit_free(currentCommit);
+        return json.Take();
+    }
+
+    std::string AnalyzeMerge(int repoId, const std::string &source, const std::string &target)
+    {
+        git_repository *repo = GetRepositoryManager().Get(repoId);
+        if (!repo) throw std::runtime_error("Repository not found");
+        if (source.empty()) throw std::runtime_error("Source branch is required");
+
+        git_commit *sourceCommit = nullptr, *targetCommit = nullptr;
+        Check(ResolveCommitish(repo, source, &sourceCommit),
+              ("Source branch not found: " + source).c_str());
+        Check(ResolveCommitish(repo, target, &targetCommit),
+              ("Target branch not found: " + target).c_str());
+
+        git_oid baseOid;
+        bool hasBase = git_merge_base(&baseOid, repo,
+                                      git_commit_id(targetCommit),
+                                      git_commit_id(sourceCommit)) == 0;
+        git_annotated_commit *annotated = nullptr;
+        Check(git_annotated_commit_lookup(&annotated, repo, git_commit_id(sourceCommit)),
+              "Unable to create annotated commit");
+        git_merge_analysis_t analysis = GIT_MERGE_ANALYSIS_NONE;
+        git_merge_preference_t preference = GIT_MERGE_PREFERENCE_NONE;
+        const git_annotated_commit *heads[1] = {annotated};
+        Check(git_merge_analysis(&analysis, &preference, repo, heads, 1),
+              "Unable to analyze merge");
+
+        std::string status;
+        if (analysis & GIT_MERGE_ANALYSIS_UP_TO_DATE) status = "up-to-date";
+        else if (analysis & GIT_MERGE_ANALYSIS_FASTFORWARD) status = "fast-forward";
+        else if (analysis & GIT_MERGE_ANALYSIS_NORMAL) status = "normal";
+        else status = "not-mergeable";
+
+        size_t ahead = 0, behind = 0;
+        ReadAheadBehind(repo, git_commit_id(sourceCommit), git_commit_id(targetCommit),
+                        ahead, behind);
+
+        JsonBuilder json;
+        json.BeginObject();
+        json.Pair("status", status);
+        json.Pair("source", source);
+        json.Pair("target", target);
+        json.Pair("baseOid", hasBase ? OidToString(&baseOid) : "");
+        json.PairNum("ahead", static_cast<long long>(ahead));
+        json.PairNum("behind", static_cast<long long>(behind));
+        json.Key("files");
+        json.BeginArray();
+        AppendDiffSummary(json, repo, hasBase ? &baseOid : nullptr, git_commit_id(sourceCommit));
+        json.EndArray();
+        json.EndObject();
+
+        git_annotated_commit_free(annotated);
+        git_commit_free(sourceCommit);
+        git_commit_free(targetCommit);
+        return json.Take();
+    }
+
+    std::string MergeBranch(int repoId, const std::string &source, const std::string &message)
+    {
+        git_repository *repo = GetRepositoryManager().Get(repoId);
+        if (!repo) throw std::runtime_error("Repository not found");
+        if (source.empty()) throw std::runtime_error("Source branch is required");
+        if (git_repository_state(repo) != GIT_REPOSITORY_STATE_NONE) {
+            throw std::runtime_error("Another merge or rebase is already in progress");
+        }
+
+        git_commit *sourceCommit = nullptr;
+        Check(ResolveCommitish(repo, source, &sourceCommit),
+              ("Source branch not found: " + source).c_str());
+        git_annotated_commit *annotated = nullptr;
+        Check(git_annotated_commit_lookup(&annotated, repo, git_commit_id(sourceCommit)),
+              "Unable to create annotated commit");
+        git_merge_analysis_t analysis = GIT_MERGE_ANALYSIS_NONE;
+        git_merge_preference_t preference = GIT_MERGE_PREFERENCE_NONE;
+        const git_annotated_commit *heads[1] = {annotated};
+        Check(git_merge_analysis(&analysis, &preference, repo, heads, 1),
+              "Unable to analyze merge");
+
+        JsonBuilder json;
+        json.BeginObject();
+        if (analysis & GIT_MERGE_ANALYSIS_UP_TO_DATE) {
+            json.Pair("status", "up-to-date");
+            json.Pair("oid", OidToString(git_commit_id(sourceCommit)));
+        } else if (analysis & GIT_MERGE_ANALYSIS_FASTFORWARD ||
+                   analysis & GIT_MERGE_ANALYSIS_UNBORN) {
+            CheckoutCommit(repo, reinterpret_cast<git_object *>(sourceCommit));
+            git_reference *head = nullptr;
+            if (git_repository_head(&head, repo) == 0) {
+                git_reference *updated = nullptr;
+                Check(git_reference_set_target(&updated, head, git_commit_id(sourceCommit),
+                                               "merge: Fast-forward"),
+                      "Unable to fast-forward HEAD");
+                git_reference_free(updated);
+                git_reference_free(head);
+            } else {
+                Check(git_repository_set_head_detached(repo, git_commit_id(sourceCommit)),
+                      "Unable to detach HEAD");
+            }
+            json.Pair("status", "fast-forward");
+            json.Pair("oid", OidToString(git_commit_id(sourceCommit)));
+        } else if (analysis & GIT_MERGE_ANALYSIS_NORMAL) {
+            git_merge_options mergeOpts;
+            Check(git_merge_options_init(&mergeOpts, GIT_MERGE_OPTIONS_VERSION), "merge opts init");
+            git_checkout_options checkoutOpts;
+            Check(git_checkout_options_init(&checkoutOpts, GIT_CHECKOUT_OPTIONS_VERSION),
+                  "checkout init");
+            checkoutOpts.checkout_strategy = GIT_CHECKOUT_SAFE;
+            int mergeErr = git_merge(repo, heads, 1, &mergeOpts, &checkoutOpts);
+            if (mergeErr == GIT_ECONFLICT ||
+                git_repository_state(repo) == GIT_REPOSITORY_STATE_MERGE) {
+                json.Pair("status", "conflicts");
+                json.Key("conflicts");
+                AppendConflictsJson(json, repo);
+            } else {
+                Check(mergeErr, "Merge failed");
+                std::string oid = CreateMergeCommitFromState(repo, message);
+                json.Pair("status", "merged");
+                json.Pair("oid", oid);
+            }
+        } else {
+            throw std::runtime_error("Branches cannot be merged (unrelated histories)");
+        }
+        json.EndObject();
+        git_annotated_commit_free(annotated);
+        git_commit_free(sourceCommit);
+        return json.Take();
+    }
+
+    std::string GetConflicts(int repoId)
+    {
+        git_repository *repo = GetRepositoryManager().Get(repoId);
+        if (!repo) throw std::runtime_error("Repository not found");
+        bool inMerge = git_repository_state(repo) == GIT_REPOSITORY_STATE_MERGE;
+        JsonBuilder json;
+        json.BeginObject();
+        json.PairBool("inMerge", inMerge);
+        json.Key("files");
+        AppendConflictsJson(json, repo);
+        json.EndObject();
+        return json.Take();
+    }
+
+    std::string ResolveConflict(int repoId, const std::string &path, const std::string &choice)
+    {
+        git_repository *repo = GetRepositoryManager().Get(repoId);
+        if (!repo) throw std::runtime_error("Repository not found");
+        if (path.empty()) throw std::runtime_error("File path is required");
+        if (choice != "ours" && choice != "theirs") {
+            throw std::runtime_error("Choice must be 'ours' or 'theirs'");
+        }
+        git_index *index = nullptr;
+        Check(git_repository_index(&index, repo), "Unable to open index");
+        const git_index_entry *ancestor = nullptr, *our = nullptr, *their = nullptr;
+        int conflictErr = git_index_conflict_get(&ancestor, &our, &their, index, path.c_str());
+        if (conflictErr < 0) {
+            git_index_free(index);
+            throw std::runtime_error("Conflict not found for " + path);
+        }
+        const git_index_entry *chosen = choice == "ours" ? our : their;
+        bool missing = !chosen || git_oid_is_zero(&chosen->id);
+        // Copy OID and mode before git_index_conflict_remove frees the conflict entries.
+        git_oid chosenOid = {};
+        uint32_t chosenMode = GIT_FILEMODE_BLOB;
+        if (!missing) {
+            chosenOid = chosen->id;
+            chosenMode = chosen->mode;
+        }
+        bool binary = false, truncated = false;
+        std::string content = missing ? "" : BlobContent(repo, &chosenOid, binary, truncated);
+        git_oid blobOid;
+        if (missing) {
+            Check(git_blob_create_from_buffer(&blobOid, repo, "", 0),
+                  "Unable to create empty blob");
+        }
+        if (!binary) WriteWorkdirFile(repo, path, content);
+        Check(git_index_conflict_remove(index, path.c_str()), "Unable to clear conflict");
+        git_index_entry ie;
+        std::memset(&ie, 0, sizeof(ie));
+        ie.path = path.c_str();
+        ie.id = missing ? blobOid : chosenOid;
+        ie.mode = missing ? GIT_FILEMODE_BLOB : chosenMode;
+        ie.flags = 0;
+        Check(git_index_add(index, &ie), "Unable to resolve conflict");
+        Check(git_index_write(index), "Unable to write index");
+        git_index_free(index);
+        JsonBuilder json;
+        json.BeginObject();
+        json.Pair("resolved", path);
+        json.Pair("choice", choice);
+        json.EndObject();
+        return json.Take();
+    }
+
+    std::string ResolveConflictWithContent(int repoId, const std::string &path,
+                                           const std::string &content)
+    {
+        git_repository *repo = GetRepositoryManager().Get(repoId);
+        if (!repo) throw std::runtime_error("Repository not found");
+        if (path.empty()) throw std::runtime_error("File path is required");
+        git_oid blobOid;
+        Check(git_blob_create_from_buffer(&blobOid, repo, content.data(), content.size()),
+              "Unable to create blob");
+        WriteWorkdirFile(repo, path, content);
+        git_index *index = nullptr;
+        Check(git_repository_index(&index, repo), "Unable to open index");
+        int removeErr = git_index_conflict_remove(index, path.c_str());
+        if (removeErr < 0 && removeErr != GIT_ENOTFOUND) {
+            git_index_free(index);
+            Check(removeErr, "Unable to clear conflict");
+        }
+        git_index_entry ie;
+        std::memset(&ie, 0, sizeof(ie));
+        ie.path = path.c_str();
+        ie.id = blobOid;
+        ie.mode = 0100644;
+        ie.flags = 0;
+        Check(git_index_add(index, &ie), "Unable to stage resolved file");
+        Check(git_index_write(index), "Unable to write index");
+        git_index_free(index);
+        JsonBuilder json;
+        json.BeginObject();
+        json.Pair("resolved", path);
+        json.Pair("source", "tool");
+        json.EndObject();
+        return json.Take();
+    }
+
+    std::string ContinueMerge(int repoId, const std::string &message)
+    {
+        git_repository *repo = GetRepositoryManager().Get(repoId);
+        if (!repo) throw std::runtime_error("Repository not found");
+        std::string oid = CreateMergeCommitFromState(repo, message);
+        JsonBuilder json;
+        json.BeginObject();
+        json.Pair("status", "merged");
+        json.Pair("oid", oid);
+        json.EndObject();
+        return json.Take();
+    }
+
+    std::string AbortMerge(int repoId)
+    {
+        git_repository *repo = GetRepositoryManager().Get(repoId);
+        if (!repo) throw std::runtime_error("Repository not found");
+        Check(git_repository_state_cleanup(repo), "Unable to cleanup merge state");
+        git_object *headObj = nullptr;
+        Check(git_revparse_single(&headObj, repo, "HEAD"), "Unable to resolve HEAD");
+        Check(git_reset(repo, headObj, GIT_RESET_HARD, nullptr), "Unable to restore working tree");
+        git_object_free(headObj);
+        JsonBuilder json;
+        json.BeginObject();
+        json.PairBool("aborted", true);
+        json.EndObject();
+        return json.Take();
+    }
+
+    std::string StashSave(int repoId, const std::string &message)
+    {
+        git_repository *repo = GetRepositoryManager().Get(repoId);
+        if (!repo) throw std::runtime_error("Repository not found");
+        auto entries = CollectStatus(repo);
+        if (entries.empty()) throw std::runtime_error("Nothing to stash");
+        git_signature *sig = nullptr;
+        Check(FillSignature(&sig, repo, "", ""), "Unable to create signature");
+        git_oid oid;
+        std::string desc = message.empty() ? "eGitUI: WIP on " + HeadBranchName(repo) : message;
+        int err = git_stash_save(&oid, repo, sig, desc.c_str(), GIT_STASH_INCLUDE_UNTRACKED);
+        git_signature_free(sig);
+        Check(err, "Unable to stash changes");
+        JsonBuilder json;
+        json.BeginObject();
+        json.Pair("oid", OidToString(&oid));
+        json.Pair("message", desc);
+        json.Key("files");
+        AppendStatusEntries(json, entries);
+        json.EndObject();
+        return json.Take();
+    }
+
+    std::string StashList(int repoId)
+    {
+        git_repository *repo = GetRepositoryManager().Get(repoId);
+        if (!repo) throw std::runtime_error("Repository not found");
+        JsonBuilder json;
+        json.BeginArray();
+        struct StashListContext { JsonBuilder *builder; git_repository *repo; } ctx{&json, repo};
+        auto cb = [](size_t index, const char *message, const git_oid *stash_id,
+                     void *payload) -> int {
+            auto *context = static_cast<StashListContext *>(payload);
+            JsonBuilder *builder = context->builder;
+            builder->BeginObject();
+            builder->PairNum("index", static_cast<long long>(index));
+            builder->Pair("message", message ? message : "");
+            builder->Pair("oid", OidToString(stash_id));
+            git_commit *commit = nullptr;
+            if (git_commit_lookup(&commit, context->repo, stash_id) == 0) {
+                builder->PairNum("time", static_cast<long long>(git_commit_time(commit)));
+                git_commit_free(commit);
+            } else {
+                builder->PairNum("time", 0);
+            }
+            builder->EndObject();
+            return 0;
+        };
+        Check(git_stash_foreach(repo, cb, &ctx), "Unable to list stashes");
+        json.EndArray();
+        return json.Take();
+    }
+
+    std::string StashApply(int repoId, int index, bool pop)
+    {
+        git_repository *repo = GetRepositoryManager().Get(repoId);
+        if (!repo) throw std::runtime_error("Repository not found");
+        git_stash_apply_options opts;
+        Check(git_stash_apply_options_init(&opts, GIT_STASH_APPLY_OPTIONS_VERSION),
+              "stash options init");
+        int err = pop ? git_stash_pop(repo, index < 0 ? 0 : static_cast<size_t>(index), &opts)
+                      : git_stash_apply(repo, index < 0 ? 0 : static_cast<size_t>(index), &opts);
+        bool hasConflicts = false;
+        git_index *idx = nullptr;
+        if (git_repository_index(&idx, repo) == 0) {
+            hasConflicts = git_index_has_conflicts(idx) == 1;
+            git_index_free(idx);
+        }
+        if (err == GIT_ECONFLICT || hasConflicts) {
+            JsonBuilder json;
+            json.BeginObject();
+            json.Pair("status", "conflicts");
+            json.EndObject();
+            return json.Take();
+        }
+        Check(err, pop ? "Unable to pop stash" : "Unable to apply stash");
+        JsonBuilder json;
+        json.BeginObject();
+        json.Pair("status", "applied");
+        json.PairBool("popped", pop);
+        json.EndObject();
+        return json.Take();
+    }
+
+    std::string StashDrop(int repoId, int index)
+    {
+        git_repository *repo = GetRepositoryManager().Get(repoId);
+        if (!repo) throw std::runtime_error("Repository not found");
+        Check(git_stash_drop(repo, index < 0 ? 0 : static_cast<size_t>(index)),
+              "Unable to drop stash");
+        JsonBuilder json;
+        json.BeginObject();
+        json.PairBool("dropped", true);
+        json.EndObject();
+        return json.Take();
     }
 
     // ---------------------------------------------------------------------------

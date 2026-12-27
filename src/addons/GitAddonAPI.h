@@ -72,7 +72,8 @@ namespace GitAddonAPI
     std::string GetStatus(int repoId);
     std::string StageFiles(int repoId, const std::vector<std::string> &paths);
     std::string UnstageFiles(int repoId, const std::vector<std::string> &paths);
-    std::string DiscardChanges(int repoId, const std::vector<std::string> &paths);
+    std::string DiscardChanges(int repoId, const std::vector<std::string> &paths,
+                               bool includeUntracked = false);
     std::string Commit(int repoId, const std::string &message,
                        const std::string &authorName, const std::string &authorEmail);
     std::string ListBranches(int repoId);
@@ -84,6 +85,23 @@ namespace GitAddonAPI
     std::string AddRemote(int repoId, const std::string &name, const std::string &url);
     std::string GetDiff(int repoId, const std::string &mode, const std::string &oid,
                         const std::vector<std::string> &paths);
+
+    // Branch checkout / merge / conflict resolution
+    std::string AnalyzeCheckout(int repoId, const std::string &target);
+    std::string AnalyzeMerge(int repoId, const std::string &source, const std::string &target);
+    std::string MergeBranch(int repoId, const std::string &source, const std::string &message);
+    std::string GetConflicts(int repoId);
+    std::string ResolveConflict(int repoId, const std::string &path, const std::string &choice);
+    std::string ResolveConflictWithContent(int repoId, const std::string &path,
+                                           const std::string &content);
+    std::string ContinueMerge(int repoId, const std::string &message);
+    std::string AbortMerge(int repoId);
+
+    // Stash management
+    std::string StashSave(int repoId, const std::string &message);
+    std::string StashList(int repoId);
+    std::string StashApply(int repoId, int index, bool pop);
+    std::string StashDrop(int repoId, int index);
 
     // Network operations (executed on libuv worker thread)
     using ProgressReporter = std::function<void(int received, int total)>;

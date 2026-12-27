@@ -56,7 +56,19 @@ export const SYNC_METHODS = [
   'listCommits',
   'getRemotes',
   'addRemote',
-  'getDiff'
+  'getDiff',
+  'analyzeCheckout',
+  'analyzeMerge',
+  'mergeBranch',
+  'getConflicts',
+  'resolveConflict',
+  'resolveConflictWithContent',
+  'continueMerge',
+  'abortMerge',
+  'stashSave',
+  'stashList',
+  'stashApply',
+  'stashDrop'
 ] as const
 
 export const ASYNC_METHODS = ['clone', 'fetch', 'pull', 'push'] as const

@@ -12,10 +12,12 @@ export default function App(): JSX.Element {
   const toast = useAppStore((s) => s.toast)
   const clearToast = useAppStore((s) => s.clearToast)
   const bindProgress = useAppStore((s) => s.bindProgress)
+  const loadSettings = useAppStore((s) => s.loadSettings)
 
   useEffect(() => {
     bindProgress()
-  }, [bindProgress])
+    void loadSettings()
+  }, [bindProgress, loadSettings])
 
   useEffect(() => {
     if (!toast) return

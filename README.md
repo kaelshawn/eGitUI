@@ -11,6 +11,11 @@
 - 推送（Push）、拉取（Fetch / Pull，支持 fast-forward 与自动合并）
 - 文件差异对比（工作区 / 暂存区 / 提交，逐行 hunk 展示）
 - 分支管理（本地与远程分支列表、创建、切换、删除、添加远端）
+- 分支迁出与合并工作流：
+  - 迁出前分析工作区改动，弹窗列出改动文件并询问是否暂存到 Stash（暂存并切换 / 保留修改 / 丢弃修改）
+  - 合并分析（fast-forward / normal / up-to-date）与 file-level 差异摘要
+  - 冲突解决：采用当前分支 / 传入分支、手动编辑、调用外部合并工具（Beyond Compare、P4Merge、WinMerge、KDiff3、VS Code、自定义），支持继续或中止合并
+  - Stash 列表管理（Save / Apply / Pop / Drop）
 - 提交历史与提交差异查看、最近仓库记录
 
 ## 架构

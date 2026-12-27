@@ -2,10 +2,14 @@ import type { JSX } from 'react'
 import { useState } from 'react'
 import { Button, Input, Modal } from 'rsuite'
 import { useAppStore } from '../stores/appStore'
-import { baseName } from '../lib/git'
+import { baseName, git } from '../lib/git'
+import type { CheckoutAnalysis, GitStash } from '../../../preload/index.d'
 import ChangesPanel from './ChangesPanel'
 import DiffViewer from './DiffViewer'
 import HistoryPanel from './HistoryPanel'
+import BranchesPanel from './BranchesPanel'
+import CheckoutModal from './CheckoutModal'
+import MergeToolSettingsModal from './MergeToolSettingsModal'
 import {
   IconBack,
   IconBranch,
@@ -13,11 +17,13 @@ import {
   IconDiff,
   IconFetch,
   IconHistory,
+  IconMerge,
   IconPlus,
   IconPull,
   IconPush,
   IconRefresh,
   IconRemote,
+  IconSettings,
   IconTrash
 } from './Icons'
 
@@ -35,6 +41,10 @@ export default function RepoView(): JSX.Element | null {
   const pull = useAppStore((s) => s.pull)
   const push = useAppStore((s) => s.push)
   const checkoutBranch = useAppStore((s) => s.checkoutBranch)
+  const analyzeCheckout = useAppStore((s) => s.analyzeCheckout)
+  const discard = useAppStore((s) => s.discard)
+  const stashSave = useAppStore((s) => s.stashSave)
+  const stashApply = useAppStore((s) => s.stashApply)
   const createBranch = useAppStore((s) => s.createBranch)
   const deleteBranch = useAppStore((s) => s.deleteBranch)
   const addRemote = useAppStore((s) => s.addRemote)
@@ -48,6 +58,9 @@ export default function RepoView(): JSX.Element | null {
   const [remoteUrl, setRemoteUrl] = useState('')
   const [branchSearch, setBranchSearch] = useState('')
   const [pendingDelete, setPendingDelete] = useState<string | null>(null)
+  const [checkoutModalOpen, setCheckoutModalOpen] = useState(false)
+  const [checkoutAnalysis, setCheckoutAnalysis] = useState<CheckoutAnalysis | null>(null)
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false)
 
   if (!repo) return null
 
@@ -87,6 +100,47 @@ export default function RepoView(): JSX.Element | null {
     setTimeout(() => {
       setPendingDelete((current) => (current === name ? null : current))
     }, 4000)
+  }
+
+  const requestCheckout = async (target: string): Promise<void> => {
+    if (!target || target === status.headBranch || isBusy) return
+    const analysis = await analyzeCheckout(target)
+    if (!analysis) return
+    if (
+      analysis.needStash ||
+      analysis.blockingFiles.length > 0 ||
+      analysis.inMerge ||
+      analysis.hasConflicts
+    ) {
+      setCheckoutAnalysis(analysis)
+      setCheckoutModalOpen(true)
+      return
+    }
+    await checkoutBranch(target)
+  }
+
+  const confirmCheckout = async (
+    strategy: 'stash' | 'keep' | 'discard',
+    autoApply: boolean
+  ): Promise<void> => {
+    if (!checkoutAnalysis) return
+    const target = checkoutAnalysis.targetBranch
+    if (strategy === 'stash') {
+      const stashed = await stashSave(`Before switching to ${target}`)
+      if (!stashed) return
+    } else if (strategy === 'discard') {
+      const discarded = await discard([], true)
+      if (!discarded) return
+    }
+    const switched = await checkoutBranch(target)
+    if (switched && strategy === 'stash' && autoApply) {
+      const stashes = await git<GitStash[]>('stashList', { repoId: repo.repoId }).catch(
+        () => [] as GitStash[]
+      )
+      if (stashes[0]) await stashApply(0, false)
+    }
+    setCheckoutModalOpen(false)
+    setCheckoutAnalysis(null)
   }
 
   const matches = (name: string): boolean =>
@@ -155,6 +209,13 @@ export default function RepoView(): JSX.Element | null {
           >
             <IconRefresh size={14} />
           </button>
+          <button
+            className="toolbar-btn !px-2"
+            onClick={() => setSettingsModalOpen(true)}
+            title="冲突解决工具设置"
+          >
+            <IconSettings size={14} />
+          </button>
         </div>
       </div>
 
@@ -198,7 +259,7 @@ export default function RepoView(): JSX.Element | null {
                   <div
                     key={b.name}
                     className={`tree-row ${b.isHead ? 'active' : ''}`}
-                    onClick={() => void checkoutBranch(b.name)}
+                    onClick={() => void requestCheckout(b.name)}
                     title={`Checkout ${b.name}`}
                   >
                     <IconBranch size={13} className="shrink-0" />
@@ -231,7 +292,7 @@ export default function RepoView(): JSX.Element | null {
                   <div
                     key={b.name}
                     className="tree-row"
-                    onClick={() => void checkoutBranch(b.name)}
+                    onClick={() => void requestCheckout(b.name)}
                     title={`Checkout ${b.name}`}
                   >
                     <IconRemote size={12} className="shrink-0 text-slate-500" />
@@ -294,11 +355,23 @@ export default function RepoView(): JSX.Element | null {
             >
               <IconHistory size={14} /> History
             </button>
+            <button
+              className={`main-tab ${activeTab === 'branches' ? 'active' : ''}`}
+              onClick={() => setActiveTab('branches')}
+            >
+              <IconMerge size={14} /> Branches
+            </button>
           </div>
 
           {activeTab === 'changes' && <ChangesPanel />}
           {activeTab === 'diff' && <DiffViewer />}
           {activeTab === 'history' && <HistoryPanel />}
+          {activeTab === 'branches' && (
+            <BranchesPanel
+              onRequestCheckout={(target) => void requestCheckout(target)}
+              onOpenSettings={() => setSettingsModalOpen(true)}
+            />
+          )}
         </main>
       </div>
 
@@ -381,6 +454,22 @@ export default function RepoView(): JSX.Element | null {
           </Button>
         </Modal.Footer>
       </Modal>
+
+      <CheckoutModal
+        open={checkoutModalOpen}
+        analysis={checkoutAnalysis}
+        busy={isBusy}
+        onClose={() => {
+          setCheckoutModalOpen(false)
+          setCheckoutAnalysis(null)
+        }}
+        onConfirm={(strategy, autoApply) => void confirmCheckout(strategy, autoApply)}
+      />
+
+      <MergeToolSettingsModal
+        open={settingsModalOpen}
+        onClose={() => setSettingsModalOpen(false)}
+      />
     </div>
   )
 }
