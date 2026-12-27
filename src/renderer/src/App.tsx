@@ -1,5 +1,6 @@
 import type { JSX } from 'react'
 import { useEffect } from 'react'
+import appIcon from '../../../resources/icon.png'
 import { useAppStore } from './stores/appStore'
 import HomeView from './components/HomeView'
 import RepoView from './components/RepoView'
@@ -25,23 +26,8 @@ export default function App(): JSX.Element {
   return (
     <div className="app-shell">
       <header className="app-topbar">
-        <div className="brand-mark">
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="white"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <circle cx="6" cy="5" r="2.2" />
-            <circle cx="6" cy="19" r="2.2" />
-            <circle cx="18" cy="7" r="2.2" />
-            <path d="M6 7.2v9.6" />
-            <path d="M18 9.2c0 4.2-3.2 6-8.2 6.2L8.2 17" />
-          </svg>
+        <div className="brand-mark !bg-transparent !shadow-none">
+          <img src={appIcon} alt="eGitUI" className="w-full h-full rounded-[8px]" />
         </div>
         <span className="brand-title">eGitUI</span>
         <span className="native-badge">

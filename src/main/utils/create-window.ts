@@ -18,7 +18,7 @@ export function createWindow(): BrowserWindow {
     autoHideMenuBar: true,
     title: 'eGitUI',
     backgroundColor: '#0d1117',
-    ...(process.platform === 'linux' ? { icon } : {}),
+    icon,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
