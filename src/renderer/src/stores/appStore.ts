@@ -92,10 +92,12 @@ interface AppState {
   settingsTab: 'merge' | 'proxy'
   stashes: GitStash[]
   conflicts: GitConflicts
+  highlightedBranch: string | null
 
   bindProgress: () => void
   openSettings: (tab?: 'merge' | 'proxy') => void
   closeSettings: () => void
+  setHighlightedBranch: (name: string | null) => void
   loadSettings: () => Promise<void>
   saveSettings: (patch: Partial<AppSettings>) => Promise<boolean>
   loadStashes: () => Promise<void>
@@ -117,7 +119,11 @@ interface AppState {
   discard: (paths?: string[], includeUntracked?: boolean) => Promise<boolean>
   commit: () => Promise<boolean>
   checkoutBranch: (name: string, force?: boolean) => Promise<boolean>
-  createBranch: (name: string, checkout: boolean) => Promise<boolean>
+  createBranch: (name: string, checkout: boolean, targetOid?: string) => Promise<boolean>
+  renameBranch: (oldName: string, newName: string) => Promise<boolean>
+  cherryPick: (oid: string) => Promise<boolean>
+  resetToCommit: (oid: string, mode: 'soft' | 'mixed' | 'hard') => Promise<boolean>
+  pushBranch: (branch: string) => Promise<boolean>
   deleteBranch: (name: string) => Promise<boolean>
   addRemote: (name: string, url: string) => Promise<boolean>
   clone: (opts: {
@@ -217,6 +223,7 @@ export const useAppStore = create<AppState>((set, get) => {
     settingsTab: 'proxy',
     stashes: [],
     conflicts: { inMerge: false, files: [] },
+    highlightedBranch: null,
 
     bindProgress: () => {
       if (get().progressBound) return
@@ -241,6 +248,7 @@ export const useAppStore = create<AppState>((set, get) => {
 
     openSettings: (tab = 'proxy') => set({ settingsOpen: true, settingsTab: tab }),
     closeSettings: () => set({ settingsOpen: false }),
+    setHighlightedBranch: (name) => set({ highlightedBranch: name }),
 
     notify: (type, message) => {
       set({ toast: { id: ++toastSeq, type, message } })
@@ -315,6 +323,7 @@ export const useAppStore = create<AppState>((set, get) => {
         branches: [],
         commits: [],
         graph: { headOid: '', commits: [] },
+        highlightedBranch: null,
         diff: emptyDiff,
         commitMessage: '',
         activeTab: 'changes',
@@ -486,17 +495,81 @@ export const useAppStore = create<AppState>((set, get) => {
       return false
     },
 
-    createBranch: async (name, checkout) => {
+    createBranch: async (name, checkout, targetOid) => {
       const repo = get().repo
       if (!repo) return false
       const result = await run('create branch', 'createBranch', {
         repoId: repo.repoId,
         name,
-        checkout
+        checkout,
+        targetOid: targetOid || ''
       })
       if (!result) return false
       await get().refresh()
       get().notify('success', `Created branch ${name}`)
+      return true
+    },
+
+    renameBranch: async (oldName, newName) => {
+      const repo = get().repo
+      if (!repo) return false
+      const trimmed = newName.trim()
+      if (!trimmed || trimmed === oldName) return false
+      const result = await run('renaming branch', 'renameBranch', {
+        repoId: repo.repoId,
+        oldName,
+        newName: trimmed
+      })
+      if (!result) return false
+      if (get().highlightedBranch === oldName) set({ highlightedBranch: trimmed })
+      await get().refresh()
+      get().notify('success', `Renamed ${oldName} to ${trimmed}`)
+      return true
+    },
+
+    cherryPick: async (oid) => {
+      const repo = get().repo
+      if (!repo) return false
+      const result = await run<{ status: string }>('cherry-picking', 'cherryPick', {
+        repoId: repo.repoId,
+        oid
+      })
+      if (!result) return false
+      await get().refresh()
+      if (result.status === 'conflicts') {
+        await get().loadConflicts()
+        get().notify('info', 'Cherry-pick 产生冲突，请到 Branches → 冲突解决 处理')
+        set({ activeTab: 'branches' })
+        return true
+      }
+      get().notify('success', 'Cherry-pick 完成，已创建新提交')
+      return true
+    },
+
+    resetToCommit: async (oid, mode) => {
+      const repo = get().repo
+      if (!repo) return false
+      const result = await run('resetting', 'resetToCommit', {
+        repoId: repo.repoId,
+        oid,
+        mode
+      })
+      if (!result) return false
+      await get().refresh()
+      get().notify('success', `已重置到 ${oid.slice(0, 8)} (${mode})`)
+      return true
+    },
+
+    pushBranch: async (branch) => {
+      const repo = get().repo
+      if (!repo) return false
+      const result = await run('pushing branch', 'push', {
+        repoId: repo.repoId,
+        branch
+      })
+      if (!result) return false
+      await get().refresh()
+      get().notify('success', `已推送分支 ${branch}`)
       return true
     },
 

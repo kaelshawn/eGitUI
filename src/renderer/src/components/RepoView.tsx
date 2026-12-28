@@ -1,14 +1,18 @@
-import type { JSX } from 'react'
-import { useState } from 'react'
+import type { JSX, MouseEvent } from 'react'
+import { useMemo, useState } from 'react'
 import { Button, Input, Modal } from 'rsuite'
 import { useAppStore } from '../stores/appStore'
 import { baseName, git } from '../lib/git'
+import { computeBranchColors } from '../lib/graph'
 import type { CheckoutAnalysis, GitStash } from '../../../preload/index.d'
 import ChangesPanel from './ChangesPanel'
 import DiffViewer from './DiffViewer'
 import HistoryPanel from './HistoryPanel'
 import BranchesPanel from './BranchesPanel'
 import CheckoutModal from './CheckoutModal'
+import ContextMenu from './ContextMenu'
+import type { ContextMenuItem } from './ContextMenu'
+import { useContextMenu } from '../lib/useContextMenu'
 import {
   IconBack,
   IconBranch,
@@ -29,6 +33,13 @@ export default function RepoView(): JSX.Element | null {
   const repo = useAppStore((s) => s.repo)
   const status = useAppStore((s) => s.status)
   const branches = useAppStore((s) => s.branches)
+  const graph = useAppStore((s) => s.graph)
+  const highlightedBranch = useAppStore((s) => s.highlightedBranch)
+  const setHighlightedBranch = useAppStore((s) => s.setHighlightedBranch)
+  const renameBranch = useAppStore((s) => s.renameBranch)
+  const cherryPick = useAppStore((s) => s.cherryPick)
+  const resetToCommit = useAppStore((s) => s.resetToCommit)
+  const pushBranch = useAppStore((s) => s.pushBranch)
   const activeTab = useAppStore((s) => s.activeTab)
   const setActiveTab = useAppStore((s) => s.setActiveTab)
   const busy = useAppStore((s) => s.busy)
@@ -59,6 +70,19 @@ export default function RepoView(): JSX.Element | null {
   const [pendingDelete, setPendingDelete] = useState<string | null>(null)
   const [checkoutModalOpen, setCheckoutModalOpen] = useState(false)
   const [checkoutAnalysis, setCheckoutAnalysis] = useState<CheckoutAnalysis | null>(null)
+  const [renameTarget, setRenameTarget] = useState<string | null>(null)
+  const [renameValue, setRenameValue] = useState('')
+  const [createFromOid, setCreateFromOid] = useState<string | null>(null)
+  const [createFromName, setCreateFromName] = useState('')
+  const [createFromCheckout, setCreateFromCheckout] = useState(true)
+  const [resetTarget, setResetTarget] = useState<string | null>(null)
+  const [resetMode, setResetMode] = useState<'soft' | 'mixed' | 'hard'>('mixed')
+  const { menu, open: openMenu, close: closeMenu } = useContextMenu()
+
+  const colors = useMemo(
+    () => computeBranchColors(graph, branches, highlightedBranch),
+    [graph, branches, highlightedBranch]
+  )
 
   if (!repo) return null
 
@@ -68,6 +92,55 @@ export default function RepoView(): JSX.Element | null {
   const totalChanges = status.staged + status.unstaged
   const hasRemote = remotes.length > 0
   const isBusy = Boolean(busy)
+
+  const openBranchMenu = (event: MouseEvent, name: string, isRemote: boolean): void => {
+    if (isBusy) return
+    const items: ContextMenuItem[] = [
+      {
+        label: '重命名分支',
+        disabled: isRemote,
+        onClick: () => {
+          setRenameTarget(name)
+          setRenameValue(name)
+        }
+      },
+      {
+        label: '推送分支',
+        disabled: isRemote || !hasRemote,
+        onClick: () => void pushBranch(name)
+      },
+      {
+        label: highlightedBranch === name ? '取消高亮' : '高亮分支',
+        onClick: () => setHighlightedBranch(highlightedBranch === name ? null : name)
+      }
+    ]
+    openMenu(event, items)
+  }
+
+  const openCommitMenu = (event: MouseEvent, oid: string): void => {
+    if (isBusy) return
+    openMenu(event, [
+      {
+        label: '创建新分支',
+        onClick: () => {
+          setCreateFromOid(oid)
+          setCreateFromName('')
+        }
+      },
+      {
+        label: '优选（Cherry Pick）',
+        onClick: () => void cherryPick(oid)
+      },
+      {
+        label: '重置到此提交',
+        danger: true,
+        onClick: () => {
+          setResetTarget(oid)
+          setResetMode('mixed')
+        }
+      }
+    ])
+  }
 
   const submitBranch = async (): Promise<void> => {
     const name = newBranch.trim()
@@ -259,9 +332,12 @@ export default function RepoView(): JSX.Element | null {
                     key={b.name}
                     className={`tree-row ${b.isHead ? 'active' : ''}`}
                     onClick={() => void requestCheckout(b.name)}
-                    title={`Checkout ${b.name}`}
+                    onContextMenu={(e) => openBranchMenu(e, b.name, false)}
+                    title={`Checkout ${b.name}（右键更多操作）`}
                   >
-                    <IconBranch size={13} className="shrink-0" />
+                    <span style={{ color: colors.branchColor(b.name) }} className="shrink-0 flex">
+                      <IconBranch size={13} />
+                    </span>
                     <span className="truncate flex-1">{b.name}</span>
                     {b.isHead && <span className="text-[10px] text-blue-400 font-bold">HEAD</span>}
                     {!b.isHead && (
@@ -292,9 +368,12 @@ export default function RepoView(): JSX.Element | null {
                     key={b.name}
                     className="tree-row"
                     onClick={() => void requestCheckout(b.name)}
-                    title={`Checkout ${b.name}`}
+                    onContextMenu={(e) => openBranchMenu(e, b.name, true)}
+                    title={`Checkout ${b.name}（右键更多操作）`}
                   >
-                    <IconRemote size={12} className="shrink-0 text-slate-500" />
+                    <span style={{ color: colors.branchColor(b.name) }} className="shrink-0 flex">
+                      <IconRemote size={12} />
+                    </span>
                     <span className="truncate flex-1">{b.name}</span>
                   </div>
                 ))}
@@ -364,7 +443,12 @@ export default function RepoView(): JSX.Element | null {
 
           {activeTab === 'changes' && <ChangesPanel />}
           {activeTab === 'diff' && <DiffViewer />}
-          {activeTab === 'history' && <HistoryPanel />}
+          {activeTab === 'history' && (
+            <HistoryPanel
+              onBranchContextMenu={openBranchMenu}
+              onCommitContextMenu={openCommitMenu}
+            />
+          )}
           {activeTab === 'branches' && (
             <BranchesPanel
               onRequestCheckout={(target) => void requestCheckout(target)}
@@ -450,6 +534,173 @@ export default function RepoView(): JSX.Element | null {
           </Button>
           <Button appearance="subtle" onClick={() => setRemoteModal(false)}>
             Cancel
+          </Button>
+        </Modal.Footer>
+      </Modal>
+
+      <ContextMenu state={menu} onClose={closeMenu} />
+
+      {/* Rename branch modal */}
+      <Modal open={renameTarget !== null} onClose={() => setRenameTarget(null)} size="xs">
+        <Modal.Header>
+          <Modal.Title>重命名分支</Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+            新分支名（原：{renameTarget}）
+          </label>
+          <Input
+            value={renameValue}
+            onChange={(v) => setRenameValue(v as string)}
+            onPressEnter={() => {
+              if (renameTarget && renameValue.trim()) {
+                const oldName = renameTarget
+                setRenameTarget(null)
+                void renameBranch(oldName, renameValue)
+              }
+            }}
+          />
+        </Modal.Body>
+        <Modal.Footer>
+          <Button
+            appearance="primary"
+            loading={isBusy}
+            disabled={!renameValue.trim() || renameValue.trim() === renameTarget}
+            onClick={() => {
+              if (renameTarget && renameValue.trim()) {
+                const oldName = renameTarget
+                setRenameTarget(null)
+                void renameBranch(oldName, renameValue)
+              }
+            }}
+          >
+            重命名
+          </Button>
+          <Button appearance="subtle" onClick={() => setRenameTarget(null)}>
+            取消
+          </Button>
+        </Modal.Footer>
+      </Modal>
+
+      {/* Create branch from commit modal */}
+      <Modal open={createFromOid !== null} onClose={() => setCreateFromOid(null)} size="xs">
+        <Modal.Header>
+          <Modal.Title>从提交创建新分支</Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          <div className="space-y-3">
+            <div className="text-[11px] text-slate-500 mono">
+              基于提交 {createFromOid?.slice(0, 10)}
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                分支名称
+              </label>
+              <Input
+                placeholder="feature/my-change"
+                value={createFromName}
+                onChange={(v) => setCreateFromName(v as string)}
+                onPressEnter={() => {
+                  if (createFromOid && createFromName.trim()) {
+                    const oid = createFromOid
+                    setCreateFromOid(null)
+                    void createBranch(createFromName.trim(), createFromCheckout, oid)
+                  }
+                }}
+              />
+            </div>
+            <label className="flex items-center gap-2 text-xs text-slate-400 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={createFromCheckout}
+                onChange={(e) => setCreateFromCheckout(e.target.checked)}
+              />
+              创建后立即迁出到新分支
+            </label>
+          </div>
+        </Modal.Body>
+        <Modal.Footer>
+          <Button
+            appearance="primary"
+            loading={isBusy}
+            disabled={!createFromName.trim()}
+            onClick={() => {
+              if (createFromOid && createFromName.trim()) {
+                const oid = createFromOid
+                setCreateFromOid(null)
+                void createBranch(createFromName.trim(), createFromCheckout, oid)
+              }
+            }}
+          >
+            创建分支
+          </Button>
+          <Button appearance="subtle" onClick={() => setCreateFromOid(null)}>
+            取消
+          </Button>
+        </Modal.Footer>
+      </Modal>
+
+      {/* Reset to commit modal */}
+      <Modal open={resetTarget !== null} onClose={() => setResetTarget(null)} size="xs">
+        <Modal.Header>
+          <Modal.Title>重置当前分支到此提交</Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          <div className="space-y-3">
+            <div className="text-[11px] text-slate-500 mono">
+              目标提交 {resetTarget?.slice(0, 10)}
+            </div>
+            <div className="space-y-2">
+              {[
+                { id: 'soft' as const, label: 'Soft', desc: '仅移动 HEAD，保留暂存区与工作区' },
+                { id: 'mixed' as const, label: 'Mixed（默认）', desc: '移动 HEAD 并重置暂存区，保留工作区文件' },
+                { id: 'hard' as const, label: 'Hard', desc: '重置暂存区与工作区，丢弃所有本地修改（不可撤销）' }
+              ].map((opt) => (
+                <label
+                  key={opt.id}
+                  className={`flex items-start gap-2 rounded-lg border px-3 py-2 cursor-pointer ${
+                    resetMode === opt.id
+                      ? 'border-blue-500/60 bg-blue-500/10'
+                      : 'border-slate-800 bg-[#11161d]'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="reset-mode"
+                    checked={resetMode === opt.id}
+                    onChange={() => setResetMode(opt.id)}
+                    className="mt-0.5 accent-blue-500"
+                  />
+                  <span>
+                    <span className="block text-xs font-semibold text-slate-100">{opt.label}</span>
+                    <span className="block text-[11px] text-slate-500 mt-0.5">{opt.desc}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            {resetMode === 'hard' && (
+              <div className="text-[11px] text-red-400 bg-red-500/10 border border-red-500/30 rounded px-2.5 py-1.5">
+                警告：Hard 重置会永久丢弃未提交的改动，此操作不可撤销。
+              </div>
+            )}
+          </div>
+        </Modal.Body>
+        <Modal.Footer>
+          <Button
+            appearance="primary"
+            loading={isBusy}
+            onClick={() => {
+              if (resetTarget) {
+                const oid = resetTarget
+                setResetTarget(null)
+                void resetToCommit(oid, resetMode)
+              }
+            }}
+          >
+            重置
+          </Button>
+          <Button appearance="subtle" onClick={() => setResetTarget(null)}>
+            取消
           </Button>
         </Modal.Footer>
       </Modal>

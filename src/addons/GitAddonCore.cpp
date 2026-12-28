@@ -750,7 +750,8 @@ namespace GitAddonAPI
         Check(git_checkout_tree(repo, commitObj, &opts), "Unable to checkout working tree");
     }
 
-    std::string CreateBranch(int repoId, const std::string &name, bool checkout)
+    std::string CreateBranch(int repoId, const std::string &name, bool checkout,
+                             const std::string &targetOid)
     {
         git_repository *repo = GetRepositoryManager().Get(repoId);
         if (!repo) throw std::runtime_error("Repository not found");
@@ -761,7 +762,14 @@ namespace GitAddonAPI
         if (!valid) throw std::runtime_error("Invalid branch name");
 
         git_object *headObj = nullptr;
-        Check(git_revparse_single(&headObj, repo, "HEAD"), "Unable to resolve HEAD");
+        if (!targetOid.empty()) {
+            git_oid oid;
+            Check(git_oid_fromstr(&oid, targetOid.c_str()), "Invalid commit OID");
+            Check(git_object_lookup(&headObj, repo, &oid, GIT_OBJ_COMMIT),
+                  "Unable to resolve target commit");
+        } else {
+            Check(git_revparse_single(&headObj, repo, "HEAD"), "Unable to resolve HEAD");
+        }
         git_reference *ref = nullptr;
         int err = git_branch_create(&ref, repo, name.c_str(),
                                     reinterpret_cast<git_commit *>(headObj), false);
@@ -2076,6 +2084,16 @@ namespace GitAddonAPI
                                              : ("Push rejected: " + ctx.pushRejection));
             }
             git_remote_free(remote);
+            if (!branchName.empty()) {
+                git_config *cfg = nullptr;
+                if (git_repository_config(&cfg, repo) == 0) {
+                    git_config_set_string(cfg, ("branch." + branch + ".remote").c_str(),
+                                          resolvedRemote.c_str());
+                    git_config_set_string(cfg, ("branch." + branch + ".merge").c_str(),
+                                          ("refs/heads/" + branch).c_str());
+                    git_config_free(cfg);
+                }
+            }
             git_repository_free(repo);
 
             JsonBuilder json;
@@ -2636,14 +2654,18 @@ namespace GitAddonAPI
         return json.Take();
     }
 
+    static std::string CreateCherryPickCommitFromState(git_repository *repo, std::string message);
+
     std::string ContinueMerge(int repoId, const std::string &message)
     {
         git_repository *repo = GetRepositoryManager().Get(repoId);
         if (!repo) throw std::runtime_error("Repository not found");
-        std::string oid = CreateMergeCommitFromState(repo, message);
+        bool cherry = git_repository_state(repo) == GIT_REPOSITORY_STATE_CHERRYPICK;
+        std::string oid = cherry ? CreateCherryPickCommitFromState(repo, message)
+                                 : CreateMergeCommitFromState(repo, message);
         JsonBuilder json;
         json.BeginObject();
-        json.Pair("status", "merged");
+        json.Pair("status", cherry ? "committed" : "merged");
         json.Pair("oid", oid);
         json.EndObject();
         return json.Take();
@@ -2758,6 +2780,181 @@ namespace GitAddonAPI
         JsonBuilder json;
         json.BeginObject();
         json.PairBool("dropped", true);
+        json.EndObject();
+        return json.Take();
+    }
+
+    std::string RenameBranch(int repoId, const std::string &oldName, const std::string &newName)
+    {
+        git_repository *repo = GetRepositoryManager().Get(repoId);
+        if (!repo) throw std::runtime_error("Repository not found");
+        if (oldName.empty() || newName.empty()) {
+            throw std::runtime_error("Both old and new branch names are required");
+        }
+        int valid = 0;
+        Check(git_branch_name_is_valid(&valid, newName.c_str()), "Invalid branch name");
+        if (!valid) throw std::runtime_error("Invalid branch name");
+
+        git_reference *ref = nullptr;
+        Check(git_branch_lookup(&ref, repo, oldName.c_str(), GIT_BRANCH_LOCAL),
+              ("Local branch not found: " + oldName).c_str());
+        std::string newRef = "refs/heads/" + newName;
+        git_reference *renamed = nullptr;
+        int err = git_reference_rename(&renamed, ref, newRef.c_str(), 0, "rename branch");
+        git_reference_free(ref);
+        if (err < 0) throw std::runtime_error(LastGitError("Unable to rename branch"));
+        git_reference_free(renamed);
+
+        git_config *cfg = nullptr;
+        if (git_repository_config(&cfg, repo) == 0) {
+            for (const char *key : {"remote", "merge"}) {
+                std::string oldKey = "branch." + oldName + "." + key;
+                std::string newKey = "branch." + newName + "." + key;
+                git_config_entry *entry = nullptr;
+                if (git_config_get_entry(&entry, cfg, oldKey.c_str()) == 0 && entry->value) {
+                    git_config_set_string(cfg, newKey.c_str(), entry->value);
+                    git_config_delete_entry(cfg, oldKey.c_str());
+                    git_config_entry_free(entry);
+                }
+            }
+            git_config_free(cfg);
+        }
+
+        JsonBuilder json;
+        json.BeginObject();
+        json.Pair("oldName", oldName);
+        json.Pair("newName", newName);
+        json.EndObject();
+        return json.Take();
+    }
+
+    static std::string CreateCherryPickCommitFromState(git_repository *repo, std::string message)
+    {
+        git_index *index = nullptr;
+        Check(git_repository_index(&index, repo), "Unable to open index");
+        bool hasConflicts = git_index_has_conflicts(index) == 1;
+        git_oid treeOid;
+        if (!hasConflicts) Check(git_index_write_tree(&treeOid, index), "Unable to write tree");
+        git_index_free(index);
+        if (hasConflicts) throw std::runtime_error("Conflicts remain unresolved");
+
+        std::string cherryHeadPath = std::string(git_repository_path(repo)) + "CHERRY_PICK_HEAD";
+        std::ifstream in(cherryHeadPath);
+        std::string oidText;
+        std::getline(in, oidText);
+        while (!oidText.empty() && (oidText.back() == '\r' || oidText.back() == '\n')) {
+            oidText.pop_back();
+        }
+        git_oid cherryOid;
+        Check(git_oid_fromstr(&cherryOid, oidText.c_str()), "Invalid cherry-pick head");
+        git_commit *cherryCommit = nullptr;
+        Check(git_commit_lookup(&cherryCommit, repo, &cherryOid), "Unable to lookup cherry-pick commit");
+        const git_signature *author = git_commit_author(cherryCommit);
+        if (message.empty()) message = git_commit_message(cherryCommit) ? git_commit_message(cherryCommit) : "";
+
+        git_tree *tree = nullptr;
+        Check(git_tree_lookup(&tree, repo, &treeOid), "Unable to lookup tree");
+        git_object *headObj = nullptr;
+        Check(git_revparse_single(&headObj, repo, "HEAD"), "Unable to resolve HEAD");
+        const git_commit *parent = reinterpret_cast<const git_commit *>(headObj);
+
+        git_signature *committer = nullptr;
+        Check(FillSignature(&committer, repo, "", ""), "Unable to create signature");
+        git_oid commitOid;
+        int err = git_commit_create(&commitOid, repo, "HEAD", author, committer, nullptr,
+                                    message.c_str(), tree, 1, &parent);
+        git_signature_free(committer);
+        git_object_free(headObj);
+        git_tree_free(tree);
+        git_commit_free(cherryCommit);
+        if (err < 0) throw std::runtime_error(LastGitError("Unable to create cherry-pick commit"));
+        Check(git_repository_state_cleanup(repo), "Unable to finish cherry-pick state");
+        return OidToString(&commitOid);
+    }
+
+    std::string CherryPick(int repoId, const std::string &oid)
+    {
+        git_repository *repo = GetRepositoryManager().Get(repoId);
+        if (!repo) throw std::runtime_error("Repository not found");
+        git_oid id;
+        Check(git_oid_fromstr(&id, oid.c_str()), "Invalid commit OID");
+        git_commit *commit = nullptr;
+        Check(git_commit_lookup(&commit, repo, &id), "Unable to find commit");
+
+        git_cherrypick_options opts;
+        Check(git_cherrypick_options_init(&opts, GIT_CHERRYPICK_OPTIONS_VERSION),
+              "cherry-pick options init");
+        opts.mainline = git_commit_parentcount(commit) > 1 ? 1 : 0;
+        opts.checkout_opts.checkout_strategy = GIT_CHECKOUT_SAFE;
+        int err = git_cherrypick(repo, commit, &opts);
+
+        git_index *index = nullptr;
+        Check(git_repository_index(&index, repo), "Unable to open index");
+        bool hasConflicts = git_index_has_conflicts(index) == 1;
+        git_index_free(index);
+        if (hasConflicts || err < 0) {
+            git_commit_free(commit);
+            if (err < 0 && !hasConflicts) {
+                git_repository_state_cleanup(repo);
+                throw std::runtime_error(LastGitError("Cherry-pick failed"));
+            }
+            JsonBuilder json;
+            json.BeginObject();
+            json.Pair("status", "conflicts");
+            json.EndObject();
+            return json.Take();
+        }
+
+        git_index *writeIndex = nullptr;
+        Check(git_repository_index(&writeIndex, repo), "Unable to open index");
+        git_oid treeOid;
+        Check(git_index_write_tree(&treeOid, writeIndex), "Unable to write tree");
+        git_index_free(writeIndex);
+        git_tree *tree = nullptr;
+        Check(git_tree_lookup(&tree, repo, &treeOid), "Unable to lookup tree");
+        git_object *headObj = nullptr;
+        Check(git_revparse_single(&headObj, repo, "HEAD"), "Unable to resolve HEAD");
+        const git_commit *parent = reinterpret_cast<const git_commit *>(headObj);
+        git_signature *committer = nullptr;
+        Check(FillSignature(&committer, repo, "", ""), "Unable to create signature");
+        git_oid commitOid;
+        int createErr = git_commit_create(&commitOid, repo, "HEAD",
+                                          git_commit_author(commit), committer, nullptr,
+                                          git_commit_message(commit), tree, 1, &parent);
+        git_signature_free(committer);
+        git_object_free(headObj);
+        git_tree_free(tree);
+        git_commit_free(commit);
+        if (createErr < 0) throw std::runtime_error(LastGitError("Unable to create cherry-pick commit"));
+        git_repository_state_cleanup(repo);
+
+        JsonBuilder json;
+        json.BeginObject();
+        json.Pair("status", "committed");
+        json.Pair("oid", OidToString(&commitOid));
+        json.EndObject();
+        return json.Take();
+    }
+
+    std::string ResetToCommit(int repoId, const std::string &oid, const std::string &mode)
+    {
+        git_repository *repo = GetRepositoryManager().Get(repoId);
+        if (!repo) throw std::runtime_error("Repository not found");
+        git_oid id;
+        Check(git_oid_fromstr(&id, oid.c_str()), "Invalid commit OID");
+        git_object *target = nullptr;
+        Check(git_object_lookup(&target, repo, &id, GIT_OBJ_COMMIT), "Unable to find commit");
+        git_reset_t type = GIT_RESET_MIXED;
+        if (mode == "soft") type = GIT_RESET_SOFT;
+        else if (mode == "hard") type = GIT_RESET_HARD;
+        if (type == GIT_RESET_HARD) git_repository_state_cleanup(repo);
+        Check(git_reset(repo, target, type, nullptr), "Unable to reset to commit");
+        git_object_free(target);
+
+        JsonBuilder json;
+        json.BeginObject();
+        json.Pair("oid", oid);
+        json.Pair("mode", mode.empty() ? "mixed" : mode);
         json.EndObject();
         return json.Take();
     }

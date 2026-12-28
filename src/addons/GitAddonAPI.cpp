@@ -306,7 +306,27 @@ namespace GitAddonAPI
         exports.Set("createBranch", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
             return SyncCall(info, [](const Napi::Object &opts) {
                 return CreateBranch(GetInt(opts, "repoId", -1), GetString(opts, "name"),
-                                    GetBool(opts, "checkout", false));
+                                    GetBool(opts, "checkout", false), GetString(opts, "targetOid"));
+            });
+        }));
+
+        exports.Set("renameBranch", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return RenameBranch(GetInt(opts, "repoId", -1), GetString(opts, "oldName"),
+                                    GetString(opts, "newName"));
+            });
+        }));
+
+        exports.Set("cherryPick", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return CherryPick(GetInt(opts, "repoId", -1), GetString(opts, "oid"));
+            });
+        }));
+
+        exports.Set("resetToCommit", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return ResetToCommit(GetInt(opts, "repoId", -1), GetString(opts, "oid"),
+                                     GetString(opts, "mode", "mixed"));
             });
         }));
 

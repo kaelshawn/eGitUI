@@ -77,7 +77,11 @@ namespace GitAddonAPI
     std::string Commit(int repoId, const std::string &message,
                        const std::string &authorName, const std::string &authorEmail);
     std::string ListBranches(int repoId);
-    std::string CreateBranch(int repoId, const std::string &name, bool checkout);
+    std::string CreateBranch(int repoId, const std::string &name, bool checkout,
+                             const std::string &targetOid = "");
+    std::string RenameBranch(int repoId, const std::string &oldName, const std::string &newName);
+    std::string CherryPick(int repoId, const std::string &oid);
+    std::string ResetToCommit(int repoId, const std::string &oid, const std::string &mode);
     std::string CheckoutBranch(int repoId, const std::string &name, bool force = false);
     std::string DeleteBranch(int repoId, const std::string &name, bool force);
     std::string ListCommits(int repoId, const std::string &refName, int limit, int skip);
