@@ -1,6 +1,7 @@
 import type { JSX } from 'react'
 import { Input } from 'rsuite'
 import { useAppStore } from '../stores/appStore'
+import { useT } from '../i18n'
 import type { GitStatusFile } from '../../../preload/index.d'
 import { IconCheck, IconCommit, IconFile, IconStage, IconUnstage } from './Icons'
 
@@ -26,6 +27,7 @@ export default function ChangesPanel(): JSX.Element {
   const commit = useAppStore((s) => s.commit)
   const loadDiff = useAppStore((s) => s.loadDiff)
   const repo = useAppStore((s) => s.repo)
+  const t = useT()
 
   const staged = status.files.filter((f) => f.staged)
   const unstaged = status.files.filter((f) => f.unstaged)
@@ -35,7 +37,7 @@ export default function ChangesPanel(): JSX.Element {
       key={`${isStaged ? 's' : 'w'}:${file.path}`}
       className="file-row group"
       onClick={() => void loadDiff(isStaged ? 'staged' : 'unstaged', null)}
-      title={`View diff for ${file.path}`}
+      title={t('changes.viewDiff', { path: file.path })}
     >
       <span className={`status-chip ${file.status}`}>{statusLetter[file.status] || 'M'}</span>
       <IconFile size={13} className="text-slate-500 shrink-0" />
@@ -43,7 +45,7 @@ export default function ChangesPanel(): JSX.Element {
       <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
         <button
           className="p-1 rounded text-slate-400 hover:text-emerald-400 hover:bg-emerald-500/10"
-          title={isStaged ? 'Unstage file' : 'Stage file'}
+          title={isStaged ? t('changes.unstageFile') : t('changes.stageFile')}
           onClick={(e) => {
             e.stopPropagation()
             void (isStaged ? unstage([file.path]) : stage([file.path]))
@@ -54,7 +56,7 @@ export default function ChangesPanel(): JSX.Element {
         {!isStaged && (
           <button
             className="p-1 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10"
-            title="Discard working tree changes"
+            title={t('changes.discard')}
             onClick={(e) => {
               e.stopPropagation()
               void discard([file.path])
@@ -74,7 +76,7 @@ export default function ChangesPanel(): JSX.Element {
           {/* Staged */}
           <div className="px-4 pt-4 pb-2 flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-slate-200">Staged changes</span>
+              <span className="text-xs font-semibold text-slate-200">{t('changes.staged')}</span>
               <span className="tab-count">{staged.length}</span>
             </div>
             {staged.length > 0 && (
@@ -82,13 +84,13 @@ export default function ChangesPanel(): JSX.Element {
                 className="text-[11px] text-slate-400 hover:text-blue-400"
                 onClick={() => void unstage()}
               >
-                Unstage all
+                {t('changes.unstageAll')}
               </button>
             )}
           </div>
           <div className="px-2 pb-2">
             {staged.length === 0 ? (
-              <div className="text-[11px] text-slate-600 px-3 py-2">Nothing staged</div>
+              <div className="text-[11px] text-slate-600 px-3 py-2">{t('changes.nothingStaged')}</div>
             ) : (
               staged.map((f) => renderFile(f, true))
             )}
@@ -97,7 +99,7 @@ export default function ChangesPanel(): JSX.Element {
           {/* Unstaged */}
           <div className="px-4 pt-3 pb-2 flex items-center justify-between border-t border-slate-800/70">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-slate-200">Unstaged changes</span>
+              <span className="text-xs font-semibold text-slate-200">{t('changes.unstaged')}</span>
               <span className="tab-count">{unstaged.length}</span>
             </div>
             {unstaged.length > 0 && (
@@ -105,13 +107,13 @@ export default function ChangesPanel(): JSX.Element {
                 className="text-[11px] text-slate-400 hover:text-blue-400"
                 onClick={() => void stage()}
               >
-                Stage all
+                {t('changes.stageAll')}
               </button>
             )}
           </div>
           <div className="px-2 pb-4">
             {unstaged.length === 0 ? (
-              <div className="text-[11px] text-slate-600 px-3 py-2">Working tree clean</div>
+              <div className="text-[11px] text-slate-600 px-3 py-2">{t('changes.clean')}</div>
             ) : (
               unstaged.map((f) => renderFile(f, false))
             )}
@@ -121,16 +123,16 @@ export default function ChangesPanel(): JSX.Element {
         {/* Commit box */}
         <div className="border-t border-slate-800 bg-[#11161d] p-4 shrink-0">
           <div className="flex items-center gap-2 mb-2">
-            <span className="text-xs font-semibold text-slate-200">Commit message</span>
+            <span className="text-xs font-semibold text-slate-200">{t('changes.commitMessage')}</span>
             <span className="text-[11px] text-slate-500 ml-auto">
-              {config.userName || 'git user.name not set'} &lt;
-              {config.userEmail || 'git user.email not set'}&gt;
+              {config.userName || t('changes.userNameMissing')} &lt;
+              {config.userEmail || t('changes.userEmailMissing')}&gt;
             </span>
           </div>
           <Input
             as="textarea"
             rows={2}
-            placeholder="Describe your changes..."
+            placeholder={t('changes.placeholder')}
             value={commitMessage}
             onChange={(v) => setCommitMessage(v as string)}
             onKeyDown={(e) => {
@@ -141,14 +143,14 @@ export default function ChangesPanel(): JSX.Element {
           />
           <div className="flex items-center justify-between mt-2.5">
             <span className="text-[11px] text-slate-500">
-              Ctrl+Enter to commit · {repo?.headBranch || 'detached HEAD'}
+              {t('changes.ctrlEnter', { branch: repo?.headBranch || t('changes.detached') })}
             </span>
             <button
               className={`toolbar-btn primary ${!commitMessage.trim() || staged.length === 0 ? 'opacity-50' : ''}`}
               disabled={!commitMessage.trim() || staged.length === 0 || Boolean(busy)}
               onClick={() => void commit()}
             >
-              <IconCommit size={14} /> Commit {staged.length > 0 ? `(${staged.length})` : ''}
+              <IconCommit size={14} /> {t('changes.commit')} {staged.length > 0 ? `(${staged.length})` : ''}
             </button>
           </div>
         </div>

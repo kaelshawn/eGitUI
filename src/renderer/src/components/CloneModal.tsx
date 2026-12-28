@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Button, Input, Modal, Progress } from 'rsuite'
 import { useAppStore } from '../stores/appStore'
 import { repoNameFromUrl } from '../lib/git'
+import { useT } from '../i18n'
 import { IconClone, IconFolder } from './Icons'
 
 interface Props {
@@ -25,6 +26,7 @@ export default function CloneModal({ open, onClose }: Props): JSX.Element {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const logRef = useRef<HTMLDivElement | null>(null)
+  const t = useT()
   const clone = useAppStore((s) => s.clone)
   const clearCloneLogs = useAppStore((s) => s.clearCloneLogs)
   const openSettings = useAppStore((s) => s.openSettings)
@@ -52,7 +54,7 @@ export default function CloneModal({ open, onClose }: Props): JSX.Element {
   }, [targetPath, busy])
 
   const chooseDir = async (): Promise<void> => {
-    const result = await window.api.selectDirectory({ title: 'Select parent folder for clone' })
+    const result = await window.api.selectDirectory({ title: t('clone.chooseParent') })
     if (!result.canceled && result.path) {
       setParentDir(result.path)
       setError('')
@@ -64,16 +66,16 @@ export default function CloneModal({ open, onClose }: Props): JSX.Element {
   const submit = async (): Promise<void> => {
     setError('')
     if (!url.trim()) {
-      setError('Please enter a repository URL.')
+      setError(t('clone.errorUrl'))
       return
     }
     if (!parentDir) {
-      setError('Please choose a local folder.')
+      setError(t('clone.errorDir'))
       return
     }
     const check = await window.api.checkDirectory({ path: targetPath })
     if (check.exists && !check.hasGit) {
-      setError(`Target folder already exists and is not a Git repository: ${targetPath}`)
+      setError(t('clone.errorExists', { path: targetPath }))
       return
     }
     setExistingClone(Boolean(check.hasGit))
@@ -98,7 +100,7 @@ export default function CloneModal({ open, onClose }: Props): JSX.Element {
         onClose()
       } else {
         setCanResume(true)
-        setError(useAppStore.getState().toast?.message || 'Clone failed')
+        setError(useAppStore.getState().toast?.message || t('repo.notifyGenericError'))
       }
     } finally {
       setBusy(false)
@@ -120,14 +122,16 @@ export default function CloneModal({ open, onClose }: Props): JSX.Element {
       <Modal.Header>
         <Modal.Title>
           <span className="inline-flex items-center gap-2">
-            <IconClone size={17} /> Clone repository
+            <IconClone size={17} /> {t('clone.title')}
           </span>
         </Modal.Title>
       </Modal.Header>
       <Modal.Body>
         <div className="space-y-4 pt-1">
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1.5">Remote URL</label>
+            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+              {t('clone.remoteUrl')}
+            </label>
             <Input
               placeholder="https://github.com/kaelshawn/eGitUI.git or local path"
               value={url}
@@ -139,19 +143,17 @@ export default function CloneModal({ open, onClose }: Props): JSX.Element {
               }}
               disabled={busy}
             />
-            <p className="text-[11px] text-slate-500 mt-1">
-              Supports HTTPS, SSH, or a local repository path via libgit2.
-            </p>
+            <p className="text-[11px] text-slate-500 mt-1">{t('clone.remoteHint')}</p>
           </div>
 
           <div>
             <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              Local destination
+              {t('clone.destination')}
             </label>
             <div className="flex gap-2">
-              <Input value={parentDir} placeholder="Choose parent folder" readOnly />
+              <Input value={parentDir} placeholder={t('clone.chooseParent')} readOnly />
               <Button appearance="default" onClick={chooseDir} disabled={busy}>
-                <IconFolder size={14} /> Browse
+                <IconFolder size={14} /> {t('common.browse')}
               </Button>
             </div>
             {targetPath && (
@@ -164,10 +166,10 @@ export default function CloneModal({ open, onClose }: Props): JSX.Element {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Branch (optional)
+                {t('clone.branch')}
               </label>
               <Input
-                placeholder="Default branch"
+                placeholder={t('clone.defaultBranch')}
                 value={branch}
                 onChange={(v) => setBranch(v as string)}
                 disabled={busy}
@@ -179,7 +181,7 @@ export default function CloneModal({ open, onClose }: Props): JSX.Element {
                 className="text-xs text-blue-400 hover:text-blue-300"
                 onClick={() => setShowAuth((s) => !s)}
               >
-                {showAuth ? 'Hide credentials' : 'Authentication options'}
+                {showAuth ? t('clone.hideAuth') : t('clone.auth')}
               </button>
             </div>
           </div>
@@ -200,10 +202,10 @@ export default function CloneModal({ open, onClose }: Props): JSX.Element {
             />
             <span>
               <span className="block text-xs font-semibold text-slate-200">
-                同时克隆子模块（递归）
+                {t('clone.submodules')}
               </span>
               <span className="block text-[11px] text-slate-500 mt-0.5">
-                仓库包含多个 submodule 时，勾选后会逐个拉取子模块，耗时可能显著增加；不勾选则只克隆主仓库。
+                {t('clone.submodulesDesc')}
               </span>
             </span>
           </label>
@@ -224,10 +226,10 @@ export default function CloneModal({ open, onClose }: Props): JSX.Element {
             />
             <span>
               <span className="block text-xs font-semibold text-slate-200">
-                大仓库分片下载（失败可续传）
+                {t('clone.chunked')}
               </span>
               <span className="block text-[11px] text-slate-500 mt-0.5">
-                按提交历史深度分批拉取并保存断点，适合数 GB 的大仓库；网络中断后可从上次分片继续，不会重头开始。
+                {t('clone.chunkedDesc')}
               </span>
             </span>
           </label>
@@ -235,7 +237,7 @@ export default function CloneModal({ open, onClose }: Props): JSX.Element {
           {showAuth && (
             <div className="grid grid-cols-2 gap-3 p-3 rounded-lg bg-slate-800/40 border border-slate-700/60">
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Username</label>
+                <label className="block text-[11px] text-slate-400 mb-1">{t('clone.username')}</label>
                 <Input
                   value={username}
                   onChange={(v) => setUsername(v as string)}
@@ -243,7 +245,7 @@ export default function CloneModal({ open, onClose }: Props): JSX.Element {
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Password / Token</label>
+                <label className="block text-[11px] text-slate-400 mb-1">{t('clone.password')}</label>
                 <Input
                   type="password"
                   value={password}
@@ -251,9 +253,7 @@ export default function CloneModal({ open, onClose }: Props): JSX.Element {
                   disabled={busy}
                 />
               </div>
-              <p className="col-span-2 text-[11px] text-slate-500">
-                Leave blank to use the system credential helper or SSH agent.
-              </p>
+              <p className="col-span-2 text-[11px] text-slate-500">{t('clone.authHint')}</p>
             </div>
           )}
 
@@ -282,11 +282,13 @@ export default function CloneModal({ open, onClose }: Props): JSX.Element {
                 >
                   ▶
                 </span>
-                <span className="text-xs font-semibold text-slate-200">克隆日志</span>
-                <span className="text-[10px] text-slate-500">{cloneLogs.length} 行</span>
+                <span className="text-xs font-semibold text-slate-200">{t('clone.log')}</span>
+                <span className="text-[10px] text-slate-500">
+                  {t('clone.logLines', { count: cloneLogs.length })}
+                </span>
                 {busy && (
                   <span className="ml-auto text-[10px] text-blue-300 animate-pulse">
-                    自动滚动中
+                    {t('clone.autoScroll')}
                   </span>
                 )}
               </button>
@@ -296,7 +298,7 @@ export default function CloneModal({ open, onClose }: Props): JSX.Element {
                   className="clone-log-box h-44 overflow-y-auto px-3 py-2 border-t border-slate-800 mono text-[11px] leading-5 select-text"
                 >
                   {cloneLogs.length === 0 ? (
-                    <div className="text-slate-600">等待克隆开始…</div>
+                    <div className="text-slate-600">{t('clone.waiting')}</div>
                   ) : (
                     cloneLogs.map((entry) => (
                       <div
@@ -324,8 +326,15 @@ export default function CloneModal({ open, onClose }: Props): JSX.Element {
               <div>{error}</div>
               {canResume && (
                 <div className="text-[11px] text-slate-300 leading-relaxed">
-                  下载已中断，但已完成的分片与分支对象已保留在本地。直接点击「继续下载」即可从断点恢复，
-                  或 <button type="button" className="text-blue-300 hover:text-blue-200 underline" onClick={() => openSettings('proxy')}>检查网络代理设置</button> 后重试。
+                  {t('clone.resumeHint')}{' '}
+                  <button
+                    type="button"
+                    className="text-blue-300 hover:text-blue-200 underline"
+                    onClick={() => openSettings('proxy')}
+                  >
+                    {t('clone.resumeHintTail')}
+                  </button>{' '}
+                  {t('clone.resumeHintEnd')}
                 </div>
               )}
             </div>
@@ -334,10 +343,10 @@ export default function CloneModal({ open, onClose }: Props): JSX.Element {
       </Modal.Body>
       <Modal.Footer>
         <Button appearance="primary" onClick={submit} loading={busy} disabled={busy}>
-          {canResume || existingClone ? '继续下载（断点续传）' : 'Clone'}
+          {canResume || existingClone ? t('clone.continue') : t('clone.start')}
         </Button>
         <Button appearance="subtle" onClick={handleClose} disabled={busy}>
-          Cancel
+          {t('common.cancel')}
         </Button>
       </Modal.Footer>
     </Modal>

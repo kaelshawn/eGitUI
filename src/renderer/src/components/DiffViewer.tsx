@@ -1,6 +1,7 @@
 import type { JSX } from 'react'
 import { useState } from 'react'
 import { useAppStore, type DiffMode } from '../stores/appStore'
+import { useT } from '../i18n'
 import { IconDiff, IconFile } from './Icons'
 
 interface Props {
@@ -14,15 +15,16 @@ export default function DiffViewer({ files, commitOid }: Props): JSX.Element {
   const diffMode = useAppStore((s) => s.diffMode)
   const loadDiff = useAppStore((s) => s.loadDiff)
   const busy = useAppStore((s) => s.busy)
+  const t = useT()
   const diffFiles = files ?? storeDiff.files
   const [selected, setSelected] = useState<string | null>(null)
 
   const activeFile = diffFiles.find((f) => f.path === selected) ?? diffFiles[0]
 
   const modes: { key: DiffMode; label: string }[] = [
-    { key: 'unstaged', label: 'Working tree' },
-    { key: 'staged', label: 'Staged' },
-    { key: 'commit', label: 'Last commit' }
+    { key: 'unstaged', label: t('diff.workingTree') },
+    { key: 'staged', label: t('diff.staged') },
+    { key: 'commit', label: t('diff.lastCommit') }
   ]
 
   return (
@@ -46,14 +48,14 @@ export default function DiffViewer({ files, commitOid }: Props): JSX.Element {
             ))}
           </div>
           <span className="ml-auto text-[11px] text-slate-500">
-            {diffFiles.length} file{diffFiles.length === 1 ? '' : 's'} changed
+            {t('diff.filesChanged', { count: diffFiles.length })}
           </span>
         </div>
       )}
 
       {files && commitOid && (
         <div className="px-4 py-2 border-b border-slate-800 text-[11px] text-slate-400 mono">
-          Commit {commitOid.slice(0, 8)} · {diffFiles.length} file(s)
+          {t('diff.commitLine', { oid: commitOid.slice(0, 8), count: diffFiles.length })}
         </div>
       )}
 
@@ -61,7 +63,7 @@ export default function DiffViewer({ files, commitOid }: Props): JSX.Element {
         <div className="flex-1 flex flex-col items-center justify-center gap-2 text-slate-500">
           <IconDiff size={28} />
           <span className="text-xs">
-            {busy === 'diff' ? 'Computing diff...' : 'No differences in this view'}
+            {busy === 'diff' ? t('diff.computing') : t('diff.empty')}
           </span>
         </div>
       ) : (
@@ -97,17 +99,13 @@ export default function DiffViewer({ files, commitOid }: Props): JSX.Element {
                   </span>
                   <span className="mono font-semibold truncate">{activeFile.path}</span>
                   {activeFile.binary && (
-                    <span className="text-[10px] text-slate-500 ml-2">binary file</span>
+                    <span className="text-[10px] text-slate-500 ml-2">{t('diff.binary')}</span>
                   )}
                 </div>
                 {activeFile.binary ? (
-                  <div className="p-6 text-xs text-slate-500">
-                    Binary content cannot be displayed as text.
-                  </div>
+                  <div className="p-6 text-xs text-slate-500">{t('diff.binaryCannotDisplay')}</div>
                 ) : activeFile.hunks.length === 0 ? (
-                  <div className="p-6 text-xs text-slate-500">
-                    No textual hunks available for this file.
-                  </div>
+                  <div className="p-6 text-xs text-slate-500">{t('diff.noHunks')}</div>
                 ) : (
                   activeFile.hunks.map((hunk, hi) => (
                     <div key={hi}>

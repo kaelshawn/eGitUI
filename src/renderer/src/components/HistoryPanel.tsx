@@ -2,6 +2,7 @@ import type { JSX, MouseEvent } from 'react'
 import { useMemo, useState } from 'react'
 import { git, relativeTime, shortHash } from '../lib/git'
 import { useAppStore } from '../stores/appStore'
+import { useT } from '../i18n'
 import type { GitDiff, GitGraphCommit } from '../../../preload/index.d'
 import {
   buildGraphLayout,
@@ -64,6 +65,7 @@ export default function HistoryPanel({
   const highlightedBranch = useAppStore((s) => s.highlightedBranch)
   const setHighlightedBranch = useAppStore((s) => s.setHighlightedBranch)
   const loadGraph = useAppStore((s) => s.loadGraph)
+  const t = useT()
   const [scope, setScope] = useState<Scope>('all')
   const [selectedOid, setSelectedOid] = useState<string | null>(null)
   const [commitDiff, setCommitDiff] = useState<GitDiff>({ mode: 'commit', files: [] })
@@ -135,7 +137,7 @@ export default function HistoryPanel({
               }`}
               onClick={() => setScope('all')}
             >
-              全部分支拓扑
+              {t('history.allBranches')}
             </button>
             <button
               className={`px-2.5 py-1 text-[11px] font-medium border-l border-slate-700 transition-colors ${
@@ -145,27 +147,28 @@ export default function HistoryPanel({
               }`}
               onClick={() => setScope('head')}
             >
-              仅当前分支
+              {t('history.currentOnly')}
             </button>
           </div>
           <span className="text-[11px] text-slate-500">
-            {visibleCommits.length} commits · {mergeCount} merges
+            {t('history.commits', { count: visibleCommits.length })} ·{' '}
+            {t('history.merges', { count: mergeCount })}
           </span>
           {highlightedBranch && (
             <button
               className="ml-auto text-[10px] px-2 py-0.5 rounded-full border border-blue-500/40 bg-blue-500/15 text-blue-200 hover:bg-blue-500/25"
               onClick={() => setHighlightedBranch(null)}
-              title="取消高亮分支"
+              title={t('history.clearHighlight')}
             >
-              高亮：{highlightedBranch} ✕
+              {t('history.highlighting', { name: highlightedBranch })}
             </button>
           )}
           <button
             className={`${highlightedBranch ? '' : 'ml-auto '}toolbar-btn !h-6 !px-2 text-[11px]`}
             onClick={reload}
-            title="重新加载提交拓扑"
+            title={t('common.refresh')}
           >
-            刷新
+            {t('common.refresh')}
           </button>
         </div>
 
@@ -182,8 +185,8 @@ export default function HistoryPanel({
                 }`}
                 title={
                   tip.isOnHead
-                    ? `${tip.name} 已合并入当前分支 (${selectedBranch})`
-                    : `${tip.name} 尚未合并入当前分支 (${selectedBranch})`
+                    ? t('history.tooltipMerged', { name: tip.name, branch: selectedBranch })
+                    : t('history.tooltipUnmerged', { name: tip.name, branch: selectedBranch })
                 }
                 onContextMenu={(e) => onBranchContextMenu?.(e, tip.name, tip.name.includes('/'))}
               >
@@ -193,10 +196,10 @@ export default function HistoryPanel({
                 />
                 <span className="mono">{tip.name}</span>
                 {tip.name === selectedBranch ? (
-                  <span className="text-blue-300">当前</span>
+                  <span className="text-blue-300">{t('history.current')}</span>
                 ) : (
                   <span className={tip.isOnHead ? 'text-emerald-400' : 'text-amber-300'}>
-                    {tip.isOnHead ? '已合并' : '未合并'}
+                    {tip.isOnHead ? t('history.merged') : t('history.unmerged')}
                   </span>
                 )}
               </span>
@@ -206,7 +209,7 @@ export default function HistoryPanel({
 
         <div className="flex-1 overflow-y-auto relative">
           {visibleCommits.length === 0 ? (
-            <div className="text-xs text-slate-500 text-center py-10">No commits yet</div>
+            <div className="text-xs text-slate-500 text-center py-10">{t('history.empty')}</div>
           ) : (
             <div className="relative">
               <svg
@@ -285,17 +288,17 @@ export default function HistoryPanel({
                     {commit.isMerge && (
                       <span
                         className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-300 border border-purple-500/25 shrink-0"
-                        title={`合并提交（${commit.parents.length} 个父提交）`}
+                        title={t('history.mergeTooltip', { count: commit.parents.length })}
                       >
-                        <IconMerge size={10} /> Merge
+                        <IconMerge size={10} /> {t('history.merge')}
                       </span>
                     )}
                     {!commit.isOnHead && (
                       <span
                         className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/25 shrink-0"
-                        title="该提交尚未合并入当前分支"
+                        title={t('history.unmerged')}
                       >
-                        未合并
+                        {t('history.unmerged')}
                       </span>
                     )}
                     <CommitRefs refs={commit.refs} onContextMenu={onBranchContextMenu} />
@@ -328,7 +331,7 @@ export default function HistoryPanel({
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center gap-2 text-slate-600">
             <IconHistory size={30} />
-            <span className="text-xs">选择一个提交查看其改动，图中可见分支分叉与合并连线</span>
+            <span className="text-xs">{t('history.selectHint')}</span>
           </div>
         )}
       </div>

@@ -2,6 +2,7 @@ import type { JSX } from 'react'
 import { useState } from 'react'
 import { Button, Input } from 'rsuite'
 import { useAppStore } from '../stores/appStore'
+import { useT } from '../i18n'
 import type { CheckoutAnalysis, GitConflictFile, MergeAnalysis } from '../../../preload/index.d'
 import { IconBranch, IconCheck, IconFile, IconMerge, IconSettings, IconTrash } from './Icons'
 
@@ -60,6 +61,7 @@ export default function BranchesPanel({
   const stashSave = useAppStore((s) => s.stashSave)
   const stashApply = useAppStore((s) => s.stashApply)
   const stashDrop = useAppStore((s) => s.stashDrop)
+  const t = useT()
 
   const [workflowTab, setWorkflowTab] = useState<WorkflowTab>('checkout')
   const [checkoutTarget, setCheckoutTarget] = useState('')
@@ -83,7 +85,8 @@ export default function BranchesPanel({
   )
   const conflictList = conflicts.files || []
   const toolLabel =
-    presets.find((preset) => preset.id === settings?.mergeTool)?.label || '外部合并工具'
+    presets.find((preset) => preset.id === settings?.mergeTool)?.label ||
+    t('branches.externalMergeTool')
 
   const runCheckoutAnalysis = async (): Promise<void> => {
     const target = checkoutTarget || checkoutCandidates[0]?.name || ''
@@ -150,22 +153,22 @@ export default function BranchesPanel({
   }
 
   const tabs: { id: WorkflowTab; label: string; count?: number }[] = [
-    { id: 'checkout', label: '迁出分支' },
-    { id: 'merge', label: '合并分支' },
-    { id: 'conflicts', label: '冲突解决', count: conflictList.length || undefined },
-    { id: 'stashes', label: 'Stash', count: stashes.length || undefined }
+    { id: 'checkout', label: t('branches.checkoutTab') },
+    { id: 'merge', label: t('branches.mergeTab') },
+    { id: 'conflicts', label: t('branches.conflictsTab'), count: conflictList.length || undefined },
+    { id: 'stashes', label: t('branches.stashesTab'), count: stashes.length || undefined }
   ]
 
   return (
     <div className="flex flex-col h-full min-h-0">
       <div className="flex items-center gap-2 px-5 py-3 border-b border-slate-800 bg-[#11161d] shrink-0">
         <IconBranch size={15} className="text-blue-400" />
-        <span className="text-xs font-semibold text-slate-200">分支工作流</span>
+        <span className="text-xs font-semibold text-slate-200">{t('branches.workflow')}</span>
         <span className="text-[11px] text-slate-500">
-          当前：<span className="text-blue-300 mono">{currentBranch || 'detached'}</span>
+          {t('branches.current', { branch: currentBranch || 'detached' })}
         </span>
         <button className="toolbar-btn ml-auto !h-7" onClick={onOpenSettings}>
-          <IconSettings size={13} /> 合并工具设置
+          <IconSettings size={13} /> {t('branches.mergeToolSettings')}
         </button>
       </div>
 
@@ -186,10 +189,10 @@ export default function BranchesPanel({
         {conflicts.inMerge && workflowTab !== 'conflicts' && (
           <div className="mb-4 rounded-lg border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 flex items-center gap-3 text-xs text-amber-200">
             <span className="flex-1">
-              存在进行中的合并，尚有 {conflictList.length} 个冲突文件待解决。
+              {t('branches.inMergeBanner', { count: conflictList.length })}
             </span>
             <button className="toolbar-btn !h-7" onClick={() => setWorkflowTab('conflicts')}>
-              前往处理
+              {t('branches.goResolve')}
             </button>
           </div>
         )}
@@ -197,7 +200,7 @@ export default function BranchesPanel({
         {workflowTab === 'checkout' && (
           <div className="max-w-3xl space-y-5">
             <div className="rounded-xl border border-slate-800 bg-[#11161d] p-4 space-y-3">
-              <div className="text-xs font-semibold text-slate-200">迁出到分支</div>
+              <div className="text-xs font-semibold text-slate-200">{t('branches.checkoutTitle')}</div>
               <div className="flex items-center gap-2">
                 <select
                   className="flex-1 bg-[#0d1117] border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-blue-500"
@@ -207,16 +210,18 @@ export default function BranchesPanel({
                     setCheckoutAnalysis(null)
                   }}
                 >
-                  {checkoutCandidates.length === 0 && <option value="">没有可切换的分支</option>}
+                  {checkoutCandidates.length === 0 && (
+                    <option value="">{t('branches.noCheckoutCandidates')}</option>
+                  )}
                   {localBranches
                     .filter((b) => b.name !== currentBranch)
                     .map((b) => (
                       <option key={b.name} value={b.name}>
-                        {b.name} (local)
+                        {b.name} ({t('common.local')})
                       </option>
                     ))}
                   {remoteBranches.length > 0 && (
-                    <optgroup label="Remote">
+                    <optgroup label={t('common.remote')}>
                       {remoteBranches.map((b) => (
                         <option key={b.name} value={b.name}>
                           {b.name}
@@ -226,7 +231,7 @@ export default function BranchesPanel({
                   )}
                 </select>
                 <Button size="xs" appearance="ghost" onClick={() => void runCheckoutAnalysis()}>
-                  分析改动
+                  {t('branches.analyzeChanges')}
                 </Button>
                 <Button
                   size="xs"
@@ -236,20 +241,17 @@ export default function BranchesPanel({
                   }
                   disabled={!checkoutTarget && !checkoutCandidates[0]}
                 >
-                  迁出
+                  {t('branches.checkoutBtn')}
                 </Button>
               </div>
-              <p className="text-[11px] text-slate-500 leading-relaxed">
-                如果工作区存在未提交修改，迁出前会弹出确认界面，列出改动文件并询问是否暂存到
-                Stash。
-              </p>
+              <p className="text-[11px] text-slate-500 leading-relaxed">{t('branches.checkoutHint')}</p>
             </div>
 
             {checkoutAnalysis && (
               <div className="rounded-xl border border-slate-800 bg-[#11161d] p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-slate-200">
-                    迁出分析：{checkoutAnalysis.targetBranch}
+                    {t('branches.checkoutAnalysis', { target: checkoutAnalysis.targetBranch })}
                   </span>
                   <span
                     className={`text-[10px] px-2 py-0.5 rounded-full ${
@@ -258,15 +260,17 @@ export default function BranchesPanel({
                         : 'bg-amber-500/15 text-amber-300'
                     }`}
                   >
-                    {checkoutAnalysis.canSwitch ? '可直接切换' : '需先处理本地修改'}
+                    {checkoutAnalysis.canSwitch
+                      ? t('branches.canSwitch')
+                      : t('branches.needHandle')}
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-3 text-[11px] text-slate-400">
-                  <span>领先 {checkoutAnalysis.ahead} 个提交</span>
-                  <span>落后 {checkoutAnalysis.behind} 个提交</span>
-                  <span>改动 {checkoutAnalysis.files.length} 个文件</span>
+                  <span>{t('branches.ahead', { count: checkoutAnalysis.ahead })}</span>
+                  <span>{t('branches.behind', { count: checkoutAnalysis.behind })}</span>
+                  <span>{t('branches.changedFiles', { count: checkoutAnalysis.files.length })}</span>
                   {checkoutAnalysis.needStash && (
-                    <span className="text-amber-300">建议暂存本地修改</span>
+                    <span className="text-amber-300">{t('branches.suggestStash')}</span>
                   )}
                 </div>
                 {checkoutAnalysis.files.length > 0 && (
@@ -292,7 +296,7 @@ export default function BranchesPanel({
         {workflowTab === 'merge' && (
           <div className="max-w-3xl space-y-5">
             <div className="rounded-xl border border-slate-800 bg-[#11161d] p-4 space-y-3">
-              <div className="text-xs font-semibold text-slate-200">将分支合并到当前分支</div>
+              <div className="text-xs font-semibold text-slate-200">{t('branches.mergeTitle')}</div>
               <div className="flex items-center gap-2">
                 <select
                   className="flex-1 bg-[#0d1117] border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-blue-500"
@@ -302,16 +306,18 @@ export default function BranchesPanel({
                     setMergeAnalysis(null)
                   }}
                 >
-                  {mergeCandidates.length === 0 && <option value="">没有可合并的分支</option>}
+                  {mergeCandidates.length === 0 && (
+                    <option value="">{t('branches.noMergeCandidates')}</option>
+                  )}
                   {localBranches
                     .filter((b) => b.name !== currentBranch)
                     .map((b) => (
                       <option key={b.name} value={b.name}>
-                        {b.name} (local)
+                        {b.name} ({t('common.local')})
                       </option>
                     ))}
                   {remoteBranches.length > 0 && (
-                    <optgroup label="Remote">
+                    <optgroup label={t('common.remote')}>
                       {remoteBranches.map((b) => (
                         <option key={b.name} value={b.name}>
                           {b.name}
@@ -321,16 +327,19 @@ export default function BranchesPanel({
                   )}
                 </select>
                 <Button size="xs" appearance="ghost" onClick={() => void runMergeAnalysis()}>
-                  分析合并
+                  {t('branches.analyzeMerge')}
                 </Button>
               </div>
               <div>
                 <label className="block text-[11px] text-slate-400 mb-1">
-                  合并提交信息（可留空，使用默认信息）
+                  {t('branches.mergeMessageLabel')}
                 </label>
                 <Input
                   size="xs"
-                  placeholder={`Merge ${mergeSource || mergeCandidates[0]?.name || 'branch'} into ${currentBranch}`}
+                  placeholder={t('branches.mergeMessagePlaceholder', {
+                    source: mergeSource || mergeCandidates[0]?.name || 'branch',
+                    current: currentBranch
+                  })}
                   value={mergeMessage}
                   onChange={(v) => setMergeMessage(v as string)}
                 />
@@ -343,7 +352,7 @@ export default function BranchesPanel({
                 disabled={!mergeSource && !mergeCandidates[0]}
               >
                 <span className="inline-flex items-center gap-1.5">
-                  <IconMerge size={13} /> 开始合并
+                  <IconMerge size={13} /> {t('branches.startMerge')}
                 </span>
               </Button>
             </div>
@@ -352,16 +361,19 @@ export default function BranchesPanel({
               <div className="rounded-xl border border-slate-800 bg-[#11161d] p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-slate-200">
-                    合并分析：{mergeAnalysis.source} → {currentBranch}
+                    {t('branches.mergeAnalysis', {
+                      source: mergeAnalysis.source,
+                      current: currentBranch
+                    })}
                   </span>
                   <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-300 mono">
                     {mergeAnalysis.status}
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-3 text-[11px] text-slate-400">
-                  <span>领先 {mergeAnalysis.ahead} 个提交</span>
-                  <span>落后 {mergeAnalysis.behind} 个提交</span>
-                  <span>差异 {mergeAnalysis.files.length} 个文件</span>
+                  <span>{t('branches.ahead', { count: mergeAnalysis.ahead })}</span>
+                  <span>{t('branches.behind', { count: mergeAnalysis.behind })}</span>
+                  <span>{t('branches.diffFiles', { count: mergeAnalysis.files.length })}</span>
                 </div>
                 {mergeAnalysis.files.length > 0 && (
                   <div className="rounded-lg border border-slate-800 bg-[#0d1117] max-h-60 overflow-y-auto">
@@ -389,17 +401,17 @@ export default function BranchesPanel({
           <div className="space-y-4">
             {!conflicts.inMerge && conflictList.length === 0 ? (
               <div className="rounded-xl border border-slate-800 bg-[#11161d] p-8 text-center text-xs text-slate-500">
-                当前没有进行中的合并或待解决的冲突
+                {t('branches.noConflicts')}
               </div>
             ) : (
               <>
                 <div className="flex items-center gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
                   <span className="flex-1">
-                    尚有 <strong>{conflictList.length}</strong> 个冲突文件待解决。快捷采用一侧，或调用{' '}
-                    <strong>{toolLabel}</strong> 进行可视化三方合并。
+                    {t('branches.conflictsBanner', { count: conflictList.length })}{' '}
+                    <strong>{toolLabel}</strong> {t('branches.conflictsBannerTail')}
                   </span>
                   <button className="toolbar-btn !h-7" onClick={onOpenSettings}>
-                    <IconSettings size={12} /> 配置工具
+                    <IconSettings size={12} /> {t('branches.configureTool')}
                   </button>
                 </div>
 
@@ -416,12 +428,12 @@ export default function BranchesPanel({
                       </span>
                       {file.binary && (
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-700 text-slate-300">
-                          二进制
+                          {t('branches.binary')}
                         </span>
                       )}
                       {file.truncated && (
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300">
-                          内容已截断
+                          {t('branches.truncated')}
                         </span>
                       )}
                     </div>
@@ -432,14 +444,14 @@ export default function BranchesPanel({
                         disabled={Boolean(busy)}
                         onClick={() => void resolveConflict(file.path, 'ours')}
                       >
-                        采用当前分支 (Ours)
+                        {t('branches.ours')}
                       </Button>
                       <Button
                         size="xs"
                         disabled={Boolean(busy)}
                         onClick={() => void resolveConflict(file.path, 'theirs')}
                       >
-                        采用传入分支 (Theirs)
+                        {t('branches.theirs')}
                       </Button>
                       <Button
                         size="xs"
@@ -448,7 +460,7 @@ export default function BranchesPanel({
                         disabled={Boolean(busy) || file.binary}
                         onClick={() => void openExternalTool(file)}
                       >
-                        用 {toolLabel} 解决
+                        {t('branches.useTool', { tool: toolLabel })}
                       </Button>
                       <Button
                         size="xs"
@@ -456,15 +468,13 @@ export default function BranchesPanel({
                         disabled={Boolean(busy) || file.binary}
                         onClick={() => startEditing(file)}
                       >
-                        手动编辑
+                        {t('branches.manualEdit')}
                       </Button>
                     </div>
 
                     {editingPath === file.path && (
                       <div className="space-y-2 pt-1">
-                        <div className="text-[10px] text-slate-500">
-                          编辑合并后的文件内容（已预填当前分支版本），保存后会写入工作区并暂存。
-                        </div>
+                        <div className="text-[10px] text-slate-500">{t('branches.editHint')}</div>
                         <textarea
                           className="w-full h-52 bg-[#0d1117] border border-slate-700 rounded-md p-2.5 text-xs mono text-slate-200 focus:outline-none focus:border-blue-500 resize-y"
                           value={editContent}
@@ -473,7 +483,7 @@ export default function BranchesPanel({
                         <div className="flex gap-2">
                           <Button size="xs" appearance="primary" onClick={() => void saveEdit()}>
                             <span className="inline-flex items-center gap-1">
-                              <IconCheck size={12} /> 保存解决结果
+                              <IconCheck size={12} /> {t('branches.saveResult')}
                             </span>
                           </Button>
                           <Button
@@ -484,7 +494,7 @@ export default function BranchesPanel({
                               setEditContent('')
                             }}
                           >
-                            取消
+                            {t('common.cancel')}
                           </Button>
                         </div>
                       </div>
@@ -494,10 +504,12 @@ export default function BranchesPanel({
 
                 {conflicts.inMerge && (
                   <div className="rounded-xl border border-slate-800 bg-[#11161d] p-4 space-y-3">
-                    <div className="text-xs font-semibold text-slate-200">完成合并</div>
+                    <div className="text-xs font-semibold text-slate-200">
+                      {t('branches.completeMerge')}
+                    </div>
                     <Input
                       size="xs"
-                      placeholder="合并提交信息（可选）"
+                      placeholder={t('branches.mergeMessageLabel')}
                       value={mergeMessage}
                       onChange={(v) => setMergeMessage(v as string)}
                     />
@@ -509,7 +521,7 @@ export default function BranchesPanel({
                         disabled={conflictList.length > 0}
                         onClick={() => void continueMerge(mergeMessage)}
                       >
-                        提交合并
+                        {t('branches.commitMerge')}
                       </Button>
                       <Button
                         size="xs"
@@ -517,12 +529,12 @@ export default function BranchesPanel({
                         loading={Boolean(busy)}
                         onClick={() => void abortMerge()}
                       >
-                        中止合并
+                        {t('branches.abortMerge')}
                       </Button>
                     </div>
                     {conflictList.length > 0 && (
                       <div className="text-[11px] text-amber-300/80">
-                        请先解决全部 {conflictList.length} 个冲突文件后再提交。
+                        {t('branches.waitResolve', { count: conflictList.length })}
                       </div>
                     )}
                   </div>
@@ -535,11 +547,11 @@ export default function BranchesPanel({
         {workflowTab === 'stashes' && (
           <div className="max-w-3xl space-y-4">
             <div className="rounded-xl border border-slate-800 bg-[#11161d] p-4 space-y-3">
-              <div className="text-xs font-semibold text-slate-200">暂存当前本地修改</div>
+              <div className="text-xs font-semibold text-slate-200">{t('branches.stashTitle')}</div>
               <div className="flex gap-2">
                 <Input
                   size="xs"
-                  placeholder="Stash 说明（可选）"
+                  placeholder={t('branches.stashPlaceholder')}
                   value={stashMessage}
                   onChange={(v) => setStashMessage(v as string)}
                   onPressEnter={() => void saveStash()}
@@ -551,22 +563,26 @@ export default function BranchesPanel({
                   disabled={status.staged + status.unstaged === 0}
                   onClick={() => void saveStash()}
                 >
-                  暂存
+                  {t('branches.stashBtn')}
                 </Button>
               </div>
               <div className="text-[11px] text-slate-500">
                 {status.staged + status.unstaged === 0
-                  ? '当前工作区干净，无需暂存'
-                  : `检测到 ${status.staged + status.unstaged} 处改动`}
+                  ? t('branches.stashClean')
+                  : t('branches.stashDetected', {
+                      count: status.staged + status.unstaged
+                    })}
               </div>
             </div>
 
             <div className="rounded-xl border border-slate-800 bg-[#11161d] p-4 space-y-3">
               <div className="text-xs font-semibold text-slate-200">
-                Stash 列表 ({stashes.length})
+                {t('branches.stashList', { count: stashes.length })}
               </div>
               {stashes.length === 0 ? (
-                <div className="text-[11px] text-slate-500 py-4 text-center">暂无暂存记录</div>
+                <div className="text-[11px] text-slate-500 py-4 text-center">
+                  {t('branches.noStashes')}
+                </div>
               ) : (
                 stashes.map((entry) => (
                   <div
@@ -590,7 +606,7 @@ export default function BranchesPanel({
                       loading={Boolean(busy)}
                       onClick={() => void stashApply(entry.index, false)}
                     >
-                      Apply
+                      {t('common.apply')}
                     </Button>
                     <Button
                       size="xs"
@@ -598,11 +614,11 @@ export default function BranchesPanel({
                       loading={Boolean(busy)}
                       onClick={() => void stashApply(entry.index, true)}
                     >
-                      Pop
+                      {t('common.pop')}
                     </Button>
                     <button
                       className="p-1.5 rounded text-slate-500 hover:text-red-400 hover:bg-red-500/10"
-                      title="删除该 Stash"
+                      title={t('branches.deleteStash')}
                       onClick={() => void stashDrop(entry.index)}
                     >
                       <IconTrash size={13} />

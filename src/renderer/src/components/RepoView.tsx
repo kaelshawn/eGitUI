@@ -4,6 +4,7 @@ import { Button, Input, Modal } from 'rsuite'
 import { useAppStore } from '../stores/appStore'
 import { baseName, git } from '../lib/git'
 import { computeBranchColors } from '../lib/graph'
+import { useT } from '../i18n'
 import type { CheckoutAnalysis, GitStash } from '../../../preload/index.d'
 import ChangesPanel from './ChangesPanel'
 import DiffViewer from './DiffViewer'
@@ -78,6 +79,7 @@ export default function RepoView(): JSX.Element | null {
   const [resetTarget, setResetTarget] = useState<string | null>(null)
   const [resetMode, setResetMode] = useState<'soft' | 'mixed' | 'hard'>('mixed')
   const { menu, open: openMenu, close: closeMenu } = useContextMenu()
+  const t = useT()
 
   const colors = useMemo(
     () => computeBranchColors(graph, branches, highlightedBranch),
@@ -97,7 +99,7 @@ export default function RepoView(): JSX.Element | null {
     if (isBusy) return
     const items: ContextMenuItem[] = [
       {
-        label: '重命名分支',
+        label: t('repo.menuRename'),
         disabled: isRemote,
         onClick: () => {
           setRenameTarget(name)
@@ -105,12 +107,12 @@ export default function RepoView(): JSX.Element | null {
         }
       },
       {
-        label: '推送分支',
+        label: t('repo.menuPush'),
         disabled: isRemote || !hasRemote,
         onClick: () => void pushBranch(name)
       },
       {
-        label: highlightedBranch === name ? '取消高亮' : '高亮分支',
+        label: highlightedBranch === name ? t('repo.menuUnhighlight') : t('repo.menuHighlight'),
         onClick: () => setHighlightedBranch(highlightedBranch === name ? null : name)
       }
     ]
@@ -121,18 +123,18 @@ export default function RepoView(): JSX.Element | null {
     if (isBusy) return
     openMenu(event, [
       {
-        label: '创建新分支',
+        label: t('repo.menuCreateBranch'),
         onClick: () => {
           setCreateFromOid(oid)
           setCreateFromName('')
         }
       },
       {
-        label: '优选（Cherry Pick）',
+        label: t('repo.menuCherryPick'),
         onClick: () => void cherryPick(oid)
       },
       {
-        label: '重置到此提交',
+        label: t('repo.menuReset'),
         danger: true,
         onClick: () => {
           setResetTarget(oid)
@@ -167,7 +169,7 @@ export default function RepoView(): JSX.Element | null {
       return
     }
     setPendingDelete(name)
-    notify('info', `Click delete again to confirm deleting "${name}"`)
+    notify('info', t('repo.notifyDeleteConfirm', { name }))
     setTimeout(() => {
       setPendingDelete((current) => (current === name ? null : current))
     }, 4000)
@@ -200,7 +202,7 @@ export default function RepoView(): JSX.Element | null {
     let force = false
     if (strategy === 'stash') {
       if (hasLocalChanges) {
-        const stashed = await stashSave(`Before switching to ${target}`)
+        const stashed = await stashSave(t('notify.stashBeforeSwitch', { target }))
         if (!stashed) return
       }
       // Blocking paths with no local changes are ignored/untracked files colliding with the target tree.
@@ -229,7 +231,7 @@ export default function RepoView(): JSX.Element | null {
     <div className="flex flex-col flex-1 min-h-0">
       {/* Repository toolbar */}
       <div className="flex items-center gap-3 px-4 py-2.5 border-b border-slate-800 bg-[#11161d] shrink-0">
-        <button className="toolbar-btn !px-2" onClick={goHome} title="Back to home">
+        <button className="toolbar-btn !px-2" onClick={goHome} title={t('repo.backHome')}>
           <IconBack size={15} />
         </button>
         <div className="min-w-0">
@@ -256,14 +258,14 @@ export default function RepoView(): JSX.Element | null {
             onClick={() => void fetch()}
             disabled={isBusy || !hasRemote}
           >
-            <IconFetch size={14} /> Fetch
+            <IconFetch size={14} /> {t('repo.fetch')}
           </button>
           <button
             className="toolbar-btn"
             onClick={() => void pull()}
             disabled={isBusy || !hasRemote}
           >
-            <IconPull size={14} /> Pull
+            <IconPull size={14} /> {t('repo.pull')}
             {status.behind > 0 && (
               <span className="text-[10px] bg-amber-500/20 text-amber-300 px-1.5 rounded-full">
                 {status.behind}
@@ -275,7 +277,7 @@ export default function RepoView(): JSX.Element | null {
             onClick={() => void push()}
             disabled={isBusy || !hasRemote}
           >
-            <IconPush size={14} /> Push
+            <IconPush size={14} /> {t('repo.push')}
             {status.ahead > 0 && (
               <span className="text-[10px] bg-white/20 px-1.5 rounded-full">{status.ahead}</span>
             )}
@@ -284,7 +286,7 @@ export default function RepoView(): JSX.Element | null {
             className="toolbar-btn !px-2"
             onClick={() => void refresh()}
             disabled={isBusy}
-            title="Refresh"
+            title={t('repo.refresh')}
           >
             <IconRefresh size={14} />
           </button>
@@ -293,7 +295,7 @@ export default function RepoView(): JSX.Element | null {
 
       {progress && (
         <div className="px-4 py-1 bg-blue-500/10 border-b border-blue-500/20 text-[11px] text-blue-300 flex items-center gap-3">
-          <span className="capitalize">{progress.method} in progress...</span>
+          <span>{t('repo.inProgress', { method: progress.method })}</span>
           <div className="flex-1 h-1.5 rounded-full bg-slate-700 overflow-hidden max-w-xs">
             <div
               className="h-full bg-blue-400 transition-all duration-150"
@@ -309,18 +311,18 @@ export default function RepoView(): JSX.Element | null {
         <aside className="repo-sidebar">
           <div className="sidebar-section border-b border-slate-800">
             <div className="sidebar-heading">
-              <span>Branches</span>
+              <span>{t('repo.branches')}</span>
               <button
                 className="p-1 rounded hover:bg-slate-700/60 text-slate-400 hover:text-blue-400"
                 onClick={() => setBranchModal(true)}
-                title="Create branch"
+                title={t('repo.createBranch')}
               >
                 <IconPlus size={13} />
               </button>
             </div>
             <Input
               size="xs"
-              placeholder="Filter branches"
+              placeholder={t('repo.filterBranches')}
               value={branchSearch}
               onChange={(v) => setBranchSearch(v as string)}
             />
@@ -333,7 +335,7 @@ export default function RepoView(): JSX.Element | null {
                     className={`tree-row ${b.isHead ? 'active' : ''}`}
                     onClick={() => void requestCheckout(b.name)}
                     onContextMenu={(e) => openBranchMenu(e, b.name, false)}
-                    title={`Checkout ${b.name}（右键更多操作）`}
+                    title={t('repo.checkoutTooltip', { name: b.name })}
                   >
                     <span style={{ color: colors.branchColor(b.name) }} className="shrink-0 flex">
                       <IconBranch size={13} />
@@ -348,7 +350,9 @@ export default function RepoView(): JSX.Element | null {
                           confirmDelete(b.name)
                         }}
                         title={
-                          pendingDelete === b.name ? 'Click again to confirm' : 'Delete branch'
+                          pendingDelete === b.name
+                            ? t('repo.notifyDeleteConfirm', { name: b.name })
+                            : t('common.delete')
                         }
                       >
                         <IconTrash size={12} />
@@ -358,7 +362,7 @@ export default function RepoView(): JSX.Element | null {
                 ))}
               {remoteBranches.filter((b) => matches(b.name)).length > 0 && (
                 <div className="pt-2 pb-1 px-2 text-[10px] uppercase tracking-wider text-slate-600">
-                  Remote
+                  {t('common.remote')}
                 </div>
               )}
               {remoteBranches
@@ -369,7 +373,7 @@ export default function RepoView(): JSX.Element | null {
                     className="tree-row"
                     onClick={() => void requestCheckout(b.name)}
                     onContextMenu={(e) => openBranchMenu(e, b.name, true)}
-                    title={`Checkout ${b.name}（右键更多操作）`}
+                    title={t('repo.checkoutTooltip', { name: b.name })}
                   >
                     <span style={{ color: colors.branchColor(b.name) }} className="shrink-0 flex">
                       <IconRemote size={12} />
@@ -382,17 +386,17 @@ export default function RepoView(): JSX.Element | null {
 
           <div className="sidebar-section flex-1 overflow-y-auto">
             <div className="sidebar-heading">
-              <span>Remotes</span>
+              <span>{t('repo.remotes')}</span>
               <button
                 className="p-1 rounded hover:bg-slate-700/60 text-slate-400 hover:text-blue-400"
                 onClick={() => setRemoteModal(true)}
-                title="Add remote"
+                title={t('repo.addRemote')}
               >
                 <IconPlus size={13} />
               </button>
             </div>
             {remotes.length === 0 ? (
-              <div className="text-[11px] text-slate-600 px-2 py-2">No remotes configured</div>
+              <div className="text-[11px] text-slate-600 px-2 py-2">{t('repo.noRemotes')}</div>
             ) : (
               remotes.map((r) => (
                 <div key={r.name} className="px-2 py-2 rounded-md hover:bg-slate-800/60">
@@ -418,26 +422,26 @@ export default function RepoView(): JSX.Element | null {
               className={`main-tab ${activeTab === 'changes' ? 'active' : ''}`}
               onClick={() => setActiveTab('changes')}
             >
-              <IconChanges size={14} /> Changes
+              <IconChanges size={14} /> {t('repo.changes')}
               {totalChanges > 0 && <span className="tab-count">{totalChanges}</span>}
             </button>
             <button
               className={`main-tab ${activeTab === 'diff' ? 'active' : ''}`}
               onClick={() => setActiveTab('diff')}
             >
-              <IconDiff size={14} /> Diff
+              <IconDiff size={14} /> {t('repo.diff')}
             </button>
             <button
               className={`main-tab ${activeTab === 'history' ? 'active' : ''}`}
               onClick={() => setActiveTab('history')}
             >
-              <IconHistory size={14} /> History
+              <IconHistory size={14} /> {t('repo.history')}
             </button>
             <button
               className={`main-tab ${activeTab === 'branches' ? 'active' : ''}`}
               onClick={() => setActiveTab('branches')}
             >
-              <IconMerge size={14} /> Branches
+              <IconMerge size={14} /> {t('repo.branches')}
             </button>
           </div>
 
@@ -461,13 +465,13 @@ export default function RepoView(): JSX.Element | null {
       {/* Create branch modal */}
       <Modal open={branchModal} onClose={() => setBranchModal(false)} size="xs">
         <Modal.Header>
-          <Modal.Title>Create branch</Modal.Title>
+          <Modal.Title>{t('repo.branchModalTitle')}</Modal.Title>
         </Modal.Header>
         <Modal.Body>
           <div className="space-y-3">
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Branch name
+                {t('repo.branchName')}
               </label>
               <Input
                 placeholder="feature/my-change"
@@ -482,7 +486,7 @@ export default function RepoView(): JSX.Element | null {
                 checked={checkoutAfterCreate}
                 onChange={(e) => setCheckoutAfterCreate(e.target.checked)}
               />
-              Checkout the new branch
+              {t('repo.checkoutAfterCreate')}
             </label>
           </div>
         </Modal.Body>
@@ -492,10 +496,10 @@ export default function RepoView(): JSX.Element | null {
             onClick={() => void submitBranch()}
             disabled={!newBranch.trim()}
           >
-            Create
+            {t('common.create')}
           </Button>
           <Button appearance="subtle" onClick={() => setBranchModal(false)}>
-            Cancel
+            {t('common.cancel')}
           </Button>
         </Modal.Footer>
       </Modal>
@@ -503,17 +507,19 @@ export default function RepoView(): JSX.Element | null {
       {/* Add remote modal */}
       <Modal open={remoteModal} onClose={() => setRemoteModal(false)} size="sm">
         <Modal.Header>
-          <Modal.Title>Add remote</Modal.Title>
+          <Modal.Title>{t('repo.addRemote')}</Modal.Title>
         </Modal.Header>
         <Modal.Body>
           <div className="space-y-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">Name</label>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                {t('repo.remoteName')}
+              </label>
               <Input value={remoteName} onChange={(v) => setRemoteName(v as string)} />
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                URL / Path
+                {t('repo.remoteUrl')}
               </label>
               <Input
                 placeholder="https://github.com/..."
@@ -530,10 +536,10 @@ export default function RepoView(): JSX.Element | null {
             onClick={() => void submitRemote()}
             disabled={!remoteName.trim() || !remoteUrl.trim()}
           >
-            Add
+            {t('repo.add')}
           </Button>
           <Button appearance="subtle" onClick={() => setRemoteModal(false)}>
-            Cancel
+            {t('common.cancel')}
           </Button>
         </Modal.Footer>
       </Modal>
@@ -543,11 +549,11 @@ export default function RepoView(): JSX.Element | null {
       {/* Rename branch modal */}
       <Modal open={renameTarget !== null} onClose={() => setRenameTarget(null)} size="xs">
         <Modal.Header>
-          <Modal.Title>重命名分支</Modal.Title>
+          <Modal.Title>{t('repo.renameModalTitle')}</Modal.Title>
         </Modal.Header>
         <Modal.Body>
           <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-            新分支名（原：{renameTarget}）
+            {t('repo.newBranchName', { name: renameTarget || '' })}
           </label>
           <Input
             value={renameValue}
@@ -574,10 +580,10 @@ export default function RepoView(): JSX.Element | null {
               }
             }}
           >
-            重命名
+            {t('repo.rename')}
           </Button>
           <Button appearance="subtle" onClick={() => setRenameTarget(null)}>
-            取消
+            {t('common.cancel')}
           </Button>
         </Modal.Footer>
       </Modal>
@@ -585,16 +591,16 @@ export default function RepoView(): JSX.Element | null {
       {/* Create branch from commit modal */}
       <Modal open={createFromOid !== null} onClose={() => setCreateFromOid(null)} size="xs">
         <Modal.Header>
-          <Modal.Title>从提交创建新分支</Modal.Title>
+          <Modal.Title>{t('repo.createFromTitle')}</Modal.Title>
         </Modal.Header>
         <Modal.Body>
           <div className="space-y-3">
             <div className="text-[11px] text-slate-500 mono">
-              基于提交 {createFromOid?.slice(0, 10)}
+              {t('repo.basedOn', { oid: createFromOid?.slice(0, 10) || '' })}
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                分支名称
+                {t('repo.branchName')}
               </label>
               <Input
                 placeholder="feature/my-change"
@@ -615,7 +621,7 @@ export default function RepoView(): JSX.Element | null {
                 checked={createFromCheckout}
                 onChange={(e) => setCreateFromCheckout(e.target.checked)}
               />
-              创建后立即迁出到新分支
+              {t('repo.checkoutAfterCreate')}
             </label>
           </div>
         </Modal.Body>
@@ -632,10 +638,10 @@ export default function RepoView(): JSX.Element | null {
               }
             }}
           >
-            创建分支
+            {t('repo.createBranch')}
           </Button>
           <Button appearance="subtle" onClick={() => setCreateFromOid(null)}>
-            取消
+            {t('common.cancel')}
           </Button>
         </Modal.Footer>
       </Modal>
@@ -643,18 +649,18 @@ export default function RepoView(): JSX.Element | null {
       {/* Reset to commit modal */}
       <Modal open={resetTarget !== null} onClose={() => setResetTarget(null)} size="xs">
         <Modal.Header>
-          <Modal.Title>重置当前分支到此提交</Modal.Title>
+          <Modal.Title>{t('repo.resetTitle')}</Modal.Title>
         </Modal.Header>
         <Modal.Body>
           <div className="space-y-3">
             <div className="text-[11px] text-slate-500 mono">
-              目标提交 {resetTarget?.slice(0, 10)}
+              {t('repo.resetTarget', { oid: resetTarget?.slice(0, 10) || '' })}
             </div>
             <div className="space-y-2">
               {[
-                { id: 'soft' as const, label: 'Soft', desc: '仅移动 HEAD，保留暂存区与工作区' },
-                { id: 'mixed' as const, label: 'Mixed（默认）', desc: '移动 HEAD 并重置暂存区，保留工作区文件' },
-                { id: 'hard' as const, label: 'Hard', desc: '重置暂存区与工作区，丢弃所有本地修改（不可撤销）' }
+                { id: 'soft' as const, label: t('repo.soft'), desc: t('repo.softDesc') },
+                { id: 'mixed' as const, label: t('repo.mixed'), desc: t('repo.mixedDesc') },
+                { id: 'hard' as const, label: t('repo.hard'), desc: t('repo.hardDesc') }
               ].map((opt) => (
                 <label
                   key={opt.id}
@@ -680,7 +686,7 @@ export default function RepoView(): JSX.Element | null {
             </div>
             {resetMode === 'hard' && (
               <div className="text-[11px] text-red-400 bg-red-500/10 border border-red-500/30 rounded px-2.5 py-1.5">
-                警告：Hard 重置会永久丢弃未提交的改动，此操作不可撤销。
+                {t('repo.hardWarning')}
               </div>
             )}
           </div>
@@ -697,10 +703,10 @@ export default function RepoView(): JSX.Element | null {
               }
             }}
           >
-            重置
+            {t('repo.reset')}
           </Button>
           <Button appearance="subtle" onClick={() => setResetTarget(null)}>
-            取消
+            {t('common.cancel')}
           </Button>
         </Modal.Footer>
       </Modal>

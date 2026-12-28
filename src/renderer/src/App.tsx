@@ -5,6 +5,8 @@ import { useAppStore } from './stores/appStore'
 import HomeView from './components/HomeView'
 import RepoView from './components/RepoView'
 import SettingsModal from './components/SettingsModal'
+import LanguageSwitcher from './components/LanguageSwitcher'
+import { useT } from './i18n'
 import { IconCpu, IconClose, IconSettings } from './components/Icons'
 
 export default function App(): JSX.Element {
@@ -18,6 +20,7 @@ export default function App(): JSX.Element {
   const settingsTab = useAppStore((s) => s.settingsTab)
   const openSettings = useAppStore((s) => s.openSettings)
   const closeSettings = useAppStore((s) => s.closeSettings)
+  const t = useT()
 
   useEffect(() => {
     bindProgress()
@@ -33,28 +36,27 @@ export default function App(): JSX.Element {
   return (
     <div className="app-shell">
       <header className="app-topbar">
-        <div className="brand-mark !bg-transparent !shadow-none">
-          <img src={appIcon} alt="eGitUI" className="w-full h-full rounded-[8px]" />
+        <div className="brand-mark bg-transparent! shadow-none!">
+          <img src={appIcon} alt="eGitUI" className="w-full h-full rounded-lg" />
         </div>
         <span className="brand-title">eGitUI</span>
         <span className="native-badge">
           <IconCpu size={12} /> C++ / libgit2
         </span>
         {busy && (
-          <span className="text-[11px] text-blue-300 animate-pulse capitalize">
-            {busy.replace(/ing$/, '')}...
+          <span className="text-[11px] text-blue-300 animate-pulse">
+            {t('repo.inProgress', { method: busy })}
           </span>
         )}
+        <LanguageSwitcher />
         <button
-          className="toolbar-btn !h-7 ml-auto !px-2.5"
+          className="toolbar-btn h-7! px-2.5!"
           onClick={() => openSettings('proxy')}
-          title="Git 设置（网络代理、冲突合并工具）"
+          title={t('app.settingsTooltip')}
         >
-          <IconSettings size={13} /> 设置
+          <IconSettings size={13} /> {t('common.settings')}
         </button>
-        <span className="text-[11px] text-slate-500">
-          Electron + React + node-addon-api
-        </span>
+        <span className="text-[11px] text-slate-500">{t('app.stack')}</span>
       </header>
 
       {view === 'home' ? <HomeView /> : <RepoView />}

@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Button, Modal } from 'rsuite'
 import { useAppStore } from '../stores/appStore'
 import type { MergeToolId, ProxyMode } from '../../../preload/index.d'
+import { useT } from '../i18n'
 import { IconCheck, IconClose, IconSettings } from './Icons'
 
 const PROXY_PRESETS = [
@@ -21,6 +22,7 @@ function SettingsDialog({
   const settings = useAppStore((s) => s.settings)
   const presets = useAppStore((s) => s.presets)
   const saveSettings = useAppStore((s) => s.saveSettings)
+  const t = useT()
 
   const [tab, setTab] = useState<'merge' | 'proxy'>(initialTab)
   const [toolId, setToolId] = useState<MergeToolId>(settings?.mergeTool || 'beyond-compare')
@@ -47,7 +49,7 @@ function SettingsDialog({
 
   const browseExecutable = async (): Promise<void> => {
     const result = await window.api.selectFile({
-      title: '选择合并工具可执行文件',
+      title: t('settings.selectExecutable'),
       defaultPath: executable || undefined
     })
     if (!result.canceled && result.path) {
@@ -81,15 +83,15 @@ function SettingsDialog({
       <Modal.Header>
         <Modal.Title>
           <span className="inline-flex items-center gap-2">
-            <IconSettings size={16} /> Git 设置
+            <IconSettings size={16} /> {t('settings.title')}
           </span>
         </Modal.Title>
       </Modal.Header>
       <Modal.Body>
         <div className="flex items-center gap-1 mb-4 border-b border-slate-700/70">
           {[
-            { id: 'proxy' as const, label: '网络代理' },
-            { id: 'merge' as const, label: '冲突合并工具' }
+            { id: 'proxy' as const, label: t('settings.proxyTab') },
+            { id: 'merge' as const, label: t('settings.mergeToolTab') }
           ].map((item) => (
             <button
               key={item.id}
@@ -103,27 +105,17 @@ function SettingsDialog({
 
         {tab === 'proxy' ? (
           <div className="space-y-4">
-            <div className="text-xs text-slate-400 leading-relaxed">
-              代理设置对克隆、Fetch、Pull、Push 以及子模块拉取均生效。若克隆 GitHub 仓库超时或失败，可切换到本地代理端口后重试。
-            </div>
+            <div className="text-xs text-slate-400 leading-relaxed">{t('settings.proxyHint')}</div>
 
             <div className="space-y-2">
               {[
-                {
-                  id: 'auto' as const,
-                  title: '自动检测（推荐）',
-                  desc: '使用系统 git 配置 http.proxy、环境变量或系统代理设置'
-                },
+                { id: 'auto' as const, title: t('settings.autoMode'), desc: t('settings.autoDesc') },
                 {
                   id: 'specified' as const,
-                  title: '使用自定义代理',
-                  desc: '指定 HTTP / HTTPS / SOCKS5 代理地址，支持账号密码认证'
+                  title: t('settings.specifiedMode'),
+                  desc: t('settings.specifiedDesc')
                 },
-                {
-                  id: 'none' as const,
-                  title: '不使用代理',
-                  desc: '强制直连，忽略系统与环境变量中的代理配置'
-                }
+                { id: 'none' as const, title: t('settings.noneMode'), desc: t('settings.noneDesc') }
               ].map((option) => (
                 <label
                   key={option.id}
@@ -154,22 +146,20 @@ function SettingsDialog({
               <div className="space-y-2.5 pt-1">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    代理地址
+                    {t('settings.proxyAddress')}
                   </label>
                   <input
                     className="w-full bg-[#0d1117] border border-slate-700 rounded-md px-2.5 py-1.5 text-xs mono text-slate-200 focus:outline-none focus:border-blue-500"
                     value={proxyUrl}
                     onChange={(e) => setProxyUrl(e.target.value)}
-                    placeholder="http://127.0.0.1:7890 或 socks5://127.0.0.1:1080"
+                    placeholder="http://127.0.0.1:7890 or socks5://127.0.0.1:1080"
                   />
                   {proxyInvalid && (
-                    <div className="mt-1.5 text-[11px] text-red-400">
-                      请输入以 http://、https:// 或 socks5:// 开头的有效代理地址
-                    </div>
+                    <div className="mt-1.5 text-[11px] text-red-400">{t('settings.proxyInvalid')}</div>
                   )}
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-[10px] text-slate-500">常用端口：</span>
+                  <span className="text-[10px] text-slate-500">{t('settings.commonPorts')}</span>
                   {PROXY_PRESETS.map((preset) => (
                     <button
                       key={preset.label}
@@ -182,7 +172,9 @@ function SettingsDialog({
                   ))}
                 </div>
                 <div className="text-[10px] text-slate-500 leading-relaxed">
-                  需要认证时可填写 <code className="text-blue-300">http://user:pass@host:port</code>；日志中会自动隐藏代理密码。
+                  {t('settings.authHint')}{' '}
+                  <code className="text-blue-300">http://user:pass@host:port</code>{' '}
+                  {t('settings.authHintTail')}
                 </div>
               </div>
             )}
@@ -190,7 +182,9 @@ function SettingsDialog({
         ) : (
           <div className="space-y-5">
             <div>
-              <div className="text-xs font-semibold text-slate-300 mb-2">选择外部合并工具</div>
+              <div className="text-xs font-semibold text-slate-300 mb-2">
+                {t('settings.selectTool')}
+              </div>
               <div className="grid grid-cols-2 gap-2">
                 {presets.map((preset) => (
                   <button
@@ -217,20 +211,20 @@ function SettingsDialog({
             <div className="space-y-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  可执行文件
+                  {t('settings.executable')}
                 </label>
                 <div className="flex gap-2">
                   <input
                     className="flex-1 bg-[#0d1117] border border-slate-700 rounded-md px-2.5 py-1.5 text-xs mono text-slate-200 focus:outline-none focus:border-blue-500"
                     value={executable}
                     onChange={(e) => setExecutable(e.target.value)}
-                    placeholder="例如 C:\\Program Files\\Beyond Compare 4\\BComp.exe"
+                    placeholder="C:\\Program Files\\Beyond Compare 4\\BComp.exe"
                   />
                   <Button size="xs" onClick={() => void browseExecutable()}>
-                    浏览
+                    {t('common.browse')}
                   </Button>
                   <Button size="xs" appearance="ghost" onClick={() => void detect()}>
-                    自动检测
+                    {t('settings.detect')}
                   </Button>
                 </div>
                 {detected && (
@@ -241,11 +235,11 @@ function SettingsDialog({
                   >
                     {detected.found ? (
                       <>
-                        <IconCheck size={11} /> 已检测到：{detected.path}
+                        <IconCheck size={11} /> {t('settings.detected', { path: detected.path })}
                       </>
                     ) : (
                       <>
-                        <IconClose size={11} /> 未自动检测到安装路径，可手动浏览选择
+                        <IconClose size={11} /> {t('settings.notDetected')}
                       </>
                     )}
                   </div>
@@ -254,7 +248,7 @@ function SettingsDialog({
 
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  启动参数模板
+                  {t('settings.argsTemplate')}
                 </label>
                 <input
                   className="w-full bg-[#0d1117] border border-slate-700 rounded-md px-2.5 py-1.5 text-xs mono text-slate-200 focus:outline-none focus:border-blue-500"
@@ -263,10 +257,11 @@ function SettingsDialog({
                   placeholder='"%local" "%remote" "%base" "%merged"'
                 />
                 <div className="mt-1.5 text-[10px] text-slate-500 leading-relaxed">
-                  可用占位符：<code className="text-blue-300">%local</code>（当前分支）、
-                  <code className="text-blue-300">%remote</code>（传入分支）、
-                  <code className="text-blue-300">%base</code>（共同祖先）、
-                  <code className="text-blue-300">%merged</code>（合并结果输出文件）
+                  {t('settings.argsHint')}
+                  <code className="text-blue-300">%local</code> {t('settings.argsLocal')}、
+                  <code className="text-blue-300">%remote</code> {t('settings.argsRemote')}、
+                  <code className="text-blue-300">%base</code> {t('settings.argsBase')}、
+                  <code className="text-blue-300">%merged</code> {t('settings.argsMerged')}
                 </div>
               </div>
 
@@ -277,7 +272,7 @@ function SettingsDialog({
                   onChange={(e) => setAutoLaunch(e.target.checked)}
                   className="accent-blue-500"
                 />
-                出现冲突时自动启动外部合并工具
+                {t('settings.autoLaunch')}
               </label>
             </div>
           </div>
@@ -290,10 +285,10 @@ function SettingsDialog({
           disabled={proxyInvalid}
           onClick={() => void submit()}
         >
-          保存设置
+          {t('settings.save')}
         </Button>
         <Button appearance="subtle" onClick={onClose}>
-          取消
+          {t('common.cancel')}
         </Button>
       </Modal.Footer>
     </Modal>

@@ -1,5 +1,7 @@
 import { create } from 'zustand'
 import { git } from '../lib/git'
+import { translate, useLocaleStore } from '../i18n'
+import type { Locale, MessageKey } from '../i18n'
 import type {
   AppSettings,
   CheckoutAnalysis,
@@ -19,6 +21,11 @@ import type {
 } from '../../../preload/index.d'
 
 const RECENT_KEY = 'egitui.recentRepositories'
+
+const LOCALE_TAG: Record<Locale, string> = { zh: 'zh-CN', en: 'en-US', es: 'es-ES' }
+
+const t = (key: MessageKey, vars?: Record<string, string | number>): string =>
+  translate(useLocaleStore.getState().locale, key, vars)
 
 const emptyStatus: GitStatus = {
   headBranch: '',
@@ -173,7 +180,9 @@ export const useAppStore = create<AppState>((set, get) => {
     if (last && last.message === message && last.level === level) return
     const entry: CloneLogEntry = {
       id: ++cloneLogSeq,
-      time: new Date().toLocaleTimeString('zh-CN', { hour12: false }),
+      time: new Date().toLocaleTimeString(LOCALE_TAG[useLocaleStore.getState().locale], {
+        hour12: false
+      }),
       message,
       level
     }
@@ -269,11 +278,11 @@ export const useAppStore = create<AppState>((set, get) => {
       try {
         const result = await window.api.saveSettings(patch)
         if (!result.ok || !result.settings) {
-          get().notify('error', result.error || 'Failed to save settings')
+          get().notify('error', result.error || t('notify.settingsSaveFailed'))
           return false
         }
         set({ settings: result.settings })
-        get().notify('success', '合并工具设置已保存')
+        get().notify('success', t('notify.settingsSaved'))
         return true
       } catch (error) {
         get().notify('error', error instanceof Error ? error.message : String(error))
@@ -426,7 +435,7 @@ export const useAppStore = create<AppState>((set, get) => {
         await get().refresh()
         get().notify(
           'success',
-          paths.length ? `Staged ${paths.length} file(s)` : 'Staged all changes'
+          paths.length ? t('notify.stagedFiles', { count: paths.length }) : t('notify.stagedAll')
         )
       }
     },
@@ -439,7 +448,7 @@ export const useAppStore = create<AppState>((set, get) => {
         await get().refresh()
         get().notify(
           'success',
-          paths.length ? `Unstaged ${paths.length} file(s)` : 'Unstaged all changes'
+          paths.length ? t('notify.unstagedFiles', { count: paths.length }) : t('notify.unstagedAll')
         )
       }
     },
@@ -454,7 +463,7 @@ export const useAppStore = create<AppState>((set, get) => {
       })
       if (result) {
         await get().refresh()
-        get().notify('success', 'Discarded working tree changes')
+        get().notify('success', t('notify.discarded'))
         return true
       }
       return false
@@ -474,7 +483,7 @@ export const useAppStore = create<AppState>((set, get) => {
       if (!result) return false
       set({ commitMessage: '' })
       await get().refresh()
-      get().notify('success', 'Commit created')
+      get().notify('success', t('notify.commitCreated'))
       return true
     },
 
@@ -489,7 +498,7 @@ export const useAppStore = create<AppState>((set, get) => {
       })
       if (result) {
         await get().refresh()
-        get().notify('success', `Switched to ${name}`)
+        get().notify('success', t('repo.notifyCheckout', { branch: name }))
         return true
       }
       return false
@@ -506,7 +515,7 @@ export const useAppStore = create<AppState>((set, get) => {
       })
       if (!result) return false
       await get().refresh()
-      get().notify('success', `Created branch ${name}`)
+      get().notify('success', t('repo.notifyCreated', { name }))
       return true
     },
 
@@ -523,7 +532,7 @@ export const useAppStore = create<AppState>((set, get) => {
       if (!result) return false
       if (get().highlightedBranch === oldName) set({ highlightedBranch: trimmed })
       await get().refresh()
-      get().notify('success', `Renamed ${oldName} to ${trimmed}`)
+      get().notify('success', t('repo.notifyRenamed', { old: oldName, name: trimmed }))
       return true
     },
 
@@ -538,11 +547,11 @@ export const useAppStore = create<AppState>((set, get) => {
       await get().refresh()
       if (result.status === 'conflicts') {
         await get().loadConflicts()
-        get().notify('info', 'Cherry-pick 产生冲突，请到 Branches → 冲突解决 处理')
+        get().notify('info', t('repo.notifyCherryConflicts'))
         set({ activeTab: 'branches' })
         return true
       }
-      get().notify('success', 'Cherry-pick 完成，已创建新提交')
+      get().notify('success', t('repo.notifyCherryDone'))
       return true
     },
 
@@ -556,7 +565,7 @@ export const useAppStore = create<AppState>((set, get) => {
       })
       if (!result) return false
       await get().refresh()
-      get().notify('success', `已重置到 ${oid.slice(0, 8)} (${mode})`)
+      get().notify('success', t('repo.notifyResetDone', { oid: oid.slice(0, 8), mode }))
       return true
     },
 
@@ -569,7 +578,7 @@ export const useAppStore = create<AppState>((set, get) => {
       })
       if (!result) return false
       await get().refresh()
-      get().notify('success', `已推送分支 ${branch}`)
+      get().notify('success', t('repo.notifyPushed', { name: branch }))
       return true
     },
 
@@ -579,7 +588,7 @@ export const useAppStore = create<AppState>((set, get) => {
       const result = await run('delete branch', 'deleteBranch', { repoId: repo.repoId, name })
       if (!result) return false
       await get().refresh()
-      get().notify('success', `Deleted branch ${name}`)
+      get().notify('success', t('repo.notifyDeleted', { name }))
       return true
     },
 
@@ -589,16 +598,24 @@ export const useAppStore = create<AppState>((set, get) => {
       const result = await run('add remote', 'addRemote', { repoId: repo.repoId, name, url })
       if (!result) return false
       await get().refresh()
-      get().notify('success', `Added remote ${name}`)
+      get().notify('success', t('notify.remoteAdded', { name }))
       return true
     },
 
     clone: async ({ url, localPath, branch, username, password, recursiveSubmodules, chunked }) => {
       set({ cloneLogs: [] })
+      const options = [
+        recursiveSubmodules ? t('clone.submodules') : '',
+        chunked ? t('clone.chunked') : ''
+      ]
+        .filter(Boolean)
+        .join(', ')
       appendCloneLog(
-        `Clone ${url} -> ${localPath}${recursiveSubmodules ? ' (with submodules)' : ''}${
-          chunked ? ' (chunked)' : ''
-        }`,
+        t('notify.cloneStarted', {
+          url,
+          path: localPath,
+          options: options ? ` (${options})` : ''
+        }),
         'info'
       )
       const result = await run<GitRepositoryInfo>('cloning', 'clone', {
@@ -611,15 +628,12 @@ export const useAppStore = create<AppState>((set, get) => {
         chunked: Boolean(chunked)
       })
       if (!result) {
-        appendCloneLog(get().toast?.message || 'Clone failed', 'error')
-        appendCloneLog(
-          '已保留下载进度，点击「继续下载」可从断点恢复，无需重头开始',
-          'info'
-        )
+        appendCloneLog(get().toast?.message || t('notify.cloneFailed'), 'error')
+        appendCloneLog(t('notify.cloneResumeHint'), 'info')
         return false
       }
-      appendCloneLog('Clone succeeded', 'info')
-      get().notify('success', 'Repository cloned')
+      appendCloneLog(t('notify.cloneSucceeded'), 'info')
+      get().notify('success', t('repo.notifyRepoCloned'))
       return get().openRepository(result.path)
     },
 
@@ -629,7 +643,7 @@ export const useAppStore = create<AppState>((set, get) => {
       const result = await run('fetching', 'fetch', { repoId: repo.repoId })
       if (result) {
         await get().refresh()
-        get().notify('success', 'Fetched from remote')
+        get().notify('success', t('repo.notifyFetched'))
       }
     },
 
@@ -639,7 +653,7 @@ export const useAppStore = create<AppState>((set, get) => {
       const result = await run<{ status: string }>('pulling', 'pull', { repoId: repo.repoId })
       if (result) {
         await get().refresh()
-        get().notify('success', `Pull complete (${result.status})`)
+        get().notify('success', t('repo.notifyPulled', { status: result.status }))
       }
     },
 
@@ -649,7 +663,7 @@ export const useAppStore = create<AppState>((set, get) => {
       const result = await run('pushing', 'push', { repoId: repo.repoId })
       if (result) {
         await get().refresh()
-        get().notify('success', 'Pushed to remote')
+        get().notify('success', t('repo.notifyPushedAll'))
       }
     },
 
@@ -683,10 +697,10 @@ export const useAppStore = create<AppState>((set, get) => {
         await get().refresh()
         const label =
           result.status === 'conflicts'
-            ? '合并产生冲突，请解决后继续'
+            ? t('notify.mergeConflicts')
             : result.status === 'up-to-date'
-              ? '当前分支已是最新，无需合并'
-              : `合并完成 (${result.status})`
+              ? t('notify.mergeUpToDate')
+              : t('notify.mergeDone', { status: result.status })
         get().notify(result.status === 'conflicts' ? 'info' : 'success', label)
       }
       return result
@@ -702,7 +716,13 @@ export const useAppStore = create<AppState>((set, get) => {
       })
       if (result) {
         await get().loadConflicts()
-        get().notify('success', `已采用${choice === 'ours' ? '当前分支' : '传入分支'}解决 ${path}`)
+        get().notify(
+          'success',
+          t('notify.conflictResolved', {
+            side: t(choice === 'ours' ? 'notify.conflictOurs' : 'notify.conflictTheirs'),
+            path
+          })
+        )
       }
       return Boolean(result)
     },
@@ -717,7 +737,7 @@ export const useAppStore = create<AppState>((set, get) => {
       })
       if (result) {
         await get().loadConflicts()
-        get().notify('success', `已保存 ${path} 的合并结果`)
+        get().notify('success', t('notify.conflictContentSaved', { path }))
       }
       return Boolean(result)
     },
@@ -731,7 +751,7 @@ export const useAppStore = create<AppState>((set, get) => {
       })
       if (result) {
         await get().refresh()
-        get().notify('success', '合并提交已完成')
+        get().notify('success', t('notify.mergeCompleted'))
         return true
       }
       return false
@@ -743,7 +763,7 @@ export const useAppStore = create<AppState>((set, get) => {
       const result = await run('aborting merge', 'abortMerge', { repoId: repo.repoId })
       if (result) {
         await get().refresh()
-        get().notify('info', '已中止合并并恢复工作区')
+        get().notify('info', t('notify.mergeAborted'))
         return true
       }
       return false
@@ -753,7 +773,7 @@ export const useAppStore = create<AppState>((set, get) => {
       try {
         const result = await window.api.launchMergeTool(conflict)
         if (!result.ok || !result.data) {
-          get().notify('error', result.error || '无法启动外部合并工具')
+          get().notify('error', result.error || t('notify.mergeToolFailed'))
           return null
         }
         return result.data
@@ -772,7 +792,7 @@ export const useAppStore = create<AppState>((set, get) => {
       })
       if (result) {
         await get().refresh()
-        get().notify('success', '本地修改已暂存到 Stash')
+        get().notify('success', t('notify.stashSaved'))
         return true
       }
       return false
@@ -789,9 +809,9 @@ export const useAppStore = create<AppState>((set, get) => {
       if (result) {
         await get().refresh()
         if (result.status === 'conflicts') {
-          get().notify('info', '应用 Stash 产生冲突，请在冲突解决区处理')
+          get().notify('info', t('notify.stashApplyConflicts'))
         } else {
-          get().notify('success', pop ? '已弹出并应用 Stash' : '已应用 Stash')
+          get().notify('success', pop ? t('notify.stashPopped') : t('repo.notifyStashApplied'))
         }
         return true
       }
@@ -804,7 +824,7 @@ export const useAppStore = create<AppState>((set, get) => {
       const result = await run('dropping stash', 'stashDrop', { repoId: repo.repoId, index })
       if (result) {
         await get().loadStashes()
-        get().notify('info', `已删除 Stash #${index}`)
+        get().notify('info', t('notify.stashDropped', { index }))
         return true
       }
       return false

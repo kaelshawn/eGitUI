@@ -2,6 +2,7 @@ import type { JSX } from 'react'
 import { useState } from 'react'
 import { Button, Checkbox, Input, Modal } from 'rsuite'
 import { useAppStore } from '../stores/appStore'
+import { useT } from '../i18n'
 import { IconFolder, IconPlus } from './Icons'
 
 interface Props {
@@ -16,11 +17,12 @@ export default function CreateRepoModal({ open, onClose }: Props): JSX.Element {
   const [message, setMessage] = useState('Initial commit')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const t = useT()
   const openRepository = useAppStore((s) => s.openRepository)
   const notify = useAppStore((s) => s.notify)
 
   const chooseDir = async (): Promise<void> => {
-    const result = await window.api.selectDirectory({ title: 'Select folder for new repository' })
+    const result = await window.api.selectDirectory({ title: t('create.chooseFolder') })
     if (!result.canceled && result.path) {
       setPath(result.path)
       setError('')
@@ -30,7 +32,7 @@ export default function CreateRepoModal({ open, onClose }: Props): JSX.Element {
   const submit = async (): Promise<void> => {
     setError('')
     if (!path) {
-      setError('Please choose a directory.')
+      setError(t('create.chooseDirError'))
       return
     }
     setBusy(true)
@@ -42,10 +44,10 @@ export default function CreateRepoModal({ open, onClose }: Props): JSX.Element {
         initialCommitMessage: message
       })
       if (!res.success) {
-        setError(res.error || 'Unable to create repository')
+        setError(res.error || t('create.error'))
         return
       }
-      notify('success', 'Repository initialized')
+      notify('success', t('create.created'))
       if (!bare) {
         await openRepository(path)
       }
@@ -61,23 +63,25 @@ export default function CreateRepoModal({ open, onClose }: Props): JSX.Element {
       <Modal.Header>
         <Modal.Title>
           <span className="inline-flex items-center gap-2">
-            <IconPlus size={17} /> Create repository
+            <IconPlus size={17} /> {t('create.title')}
           </span>
         </Modal.Title>
       </Modal.Header>
       <Modal.Body>
         <div className="space-y-4 pt-1">
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1.5">Directory</label>
+            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+              {t('create.directory')}
+            </label>
             <div className="flex gap-2">
-              <Input value={path} placeholder="Choose an empty folder" readOnly />
+              <Input value={path} placeholder={t('create.placeholder')} readOnly />
               <Button onClick={chooseDir} disabled={busy}>
-                <IconFolder size={14} /> Browse
+                <IconFolder size={14} /> {t('common.browse')}
               </Button>
             </div>
           </div>
           <Checkbox checked={bare} onChange={(_, checked) => setBare(checked)} disabled={busy}>
-            <span className="text-xs">Bare repository (for sharing / remote)</span>
+            <span className="text-xs">{t('create.bare')}</span>
           </Checkbox>
           {!bare && (
             <>
@@ -86,12 +90,12 @@ export default function CreateRepoModal({ open, onClose }: Props): JSX.Element {
                 onChange={(_, checked) => setCreateReadme(checked)}
                 disabled={busy}
               >
-                <span className="text-xs">Create README.md with an initial commit</span>
+                <span className="text-xs">{t('create.readme')}</span>
               </Checkbox>
               {createReadme && (
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Initial commit message
+                    {t('create.initialMessage')}
                   </label>
                   <Input
                     value={message}
@@ -111,10 +115,10 @@ export default function CreateRepoModal({ open, onClose }: Props): JSX.Element {
       </Modal.Body>
       <Modal.Footer>
         <Button appearance="primary" onClick={submit} loading={busy} disabled={busy}>
-          Create
+          {t('create.create')}
         </Button>
         <Button appearance="subtle" onClick={onClose} disabled={busy}>
-          Cancel
+          {t('common.cancel')}
         </Button>
       </Modal.Footer>
     </Modal>
