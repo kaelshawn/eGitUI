@@ -9,7 +9,6 @@ import DiffViewer from './DiffViewer'
 import HistoryPanel from './HistoryPanel'
 import BranchesPanel from './BranchesPanel'
 import CheckoutModal from './CheckoutModal'
-import MergeToolSettingsModal from './MergeToolSettingsModal'
 import {
   IconBack,
   IconBranch,
@@ -23,7 +22,6 @@ import {
   IconPush,
   IconRefresh,
   IconRemote,
-  IconSettings,
   IconTrash
 } from './Icons'
 
@@ -49,6 +47,7 @@ export default function RepoView(): JSX.Element | null {
   const deleteBranch = useAppStore((s) => s.deleteBranch)
   const addRemote = useAppStore((s) => s.addRemote)
   const notify = useAppStore((s) => s.notify)
+  const openSettings = useAppStore((s) => s.openSettings)
 
   const [branchModal, setBranchModal] = useState(false)
   const [newBranch, setNewBranch] = useState('')
@@ -60,7 +59,6 @@ export default function RepoView(): JSX.Element | null {
   const [pendingDelete, setPendingDelete] = useState<string | null>(null)
   const [checkoutModalOpen, setCheckoutModalOpen] = useState(false)
   const [checkoutAnalysis, setCheckoutAnalysis] = useState<CheckoutAnalysis | null>(null)
-  const [settingsModalOpen, setSettingsModalOpen] = useState(false)
 
   if (!repo) return null
 
@@ -125,15 +123,23 @@ export default function RepoView(): JSX.Element | null {
   ): Promise<void> => {
     if (!checkoutAnalysis) return
     const target = checkoutAnalysis.targetBranch
+    const hasLocalChanges = status.staged + status.unstaged > 0
+    let force = false
     if (strategy === 'stash') {
-      const stashed = await stashSave(`Before switching to ${target}`)
-      if (!stashed) return
+      if (hasLocalChanges) {
+        const stashed = await stashSave(`Before switching to ${target}`)
+        if (!stashed) return
+      }
+      // Blocking paths with no local changes are ignored/untracked files colliding with the target tree.
+      force = !hasLocalChanges && checkoutAnalysis.blockingFiles.length > 0
     } else if (strategy === 'discard') {
       const discarded = await discard([], true)
       if (!discarded) return
+      force = true
     }
-    const switched = await checkoutBranch(target)
-    if (switched && strategy === 'stash' && autoApply) {
+    const switched = await checkoutBranch(target, force)
+    if (!switched) return
+    if (strategy === 'stash' && autoApply && hasLocalChanges) {
       const stashes = await git<GitStash[]>('stashList', { repoId: repo.repoId }).catch(
         () => [] as GitStash[]
       )
@@ -208,13 +214,6 @@ export default function RepoView(): JSX.Element | null {
             title="Refresh"
           >
             <IconRefresh size={14} />
-          </button>
-          <button
-            className="toolbar-btn !px-2"
-            onClick={() => setSettingsModalOpen(true)}
-            title="冲突解决工具设置"
-          >
-            <IconSettings size={14} />
           </button>
         </div>
       </div>
@@ -369,7 +368,7 @@ export default function RepoView(): JSX.Element | null {
           {activeTab === 'branches' && (
             <BranchesPanel
               onRequestCheckout={(target) => void requestCheckout(target)}
-              onOpenSettings={() => setSettingsModalOpen(true)}
+              onOpenSettings={() => openSettings('merge')}
             />
           )}
         </main>
@@ -466,10 +465,6 @@ export default function RepoView(): JSX.Element | null {
         onConfirm={(strategy, autoApply) => void confirmCheckout(strategy, autoApply)}
       />
 
-      <MergeToolSettingsModal
-        open={settingsModalOpen}
-        onClose={() => setSettingsModalOpen(false)}
-      />
     </div>
   )
 }

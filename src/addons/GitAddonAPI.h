@@ -78,9 +78,10 @@ namespace GitAddonAPI
                        const std::string &authorName, const std::string &authorEmail);
     std::string ListBranches(int repoId);
     std::string CreateBranch(int repoId, const std::string &name, bool checkout);
-    std::string CheckoutBranch(int repoId, const std::string &name);
+    std::string CheckoutBranch(int repoId, const std::string &name, bool force = false);
     std::string DeleteBranch(int repoId, const std::string &name, bool force);
     std::string ListCommits(int repoId, const std::string &refName, int limit, int skip);
+    std::string GetCommitGraph(int repoId, int limit);
     std::string GetRemotes(int repoId);
     std::string AddRemote(int repoId, const std::string &name, const std::string &url);
     std::string GetDiff(int repoId, const std::string &mode, const std::string &oid,
@@ -104,19 +105,28 @@ namespace GitAddonAPI
     std::string StashDrop(int repoId, int index);
 
     // Network operations (executed on libuv worker thread)
-    using ProgressReporter = std::function<void(int received, int total)>;
+    struct ProxyConfig
+    {
+        std::string mode = "auto"; // auto | none | specified
+        std::string url;
+    };
+
+    using ProgressReporter = std::function<void(int received, int total,
+                                                const std::string &message)>;
     std::string Clone(const std::string &url, const std::string &localPath,
                       const std::string &branch, const std::string &username,
-                      const std::string &password, const ProgressReporter &progress);
+                      const std::string &password, bool recursiveSubmodules,
+                      const ProxyConfig &proxy, const ProgressReporter &progress,
+                      bool chunked = false);
     std::string Fetch(int repoId, const std::string &remoteName,
                       const std::string &username, const std::string &password,
-                      const ProgressReporter &progress);
+                      const ProxyConfig &proxy, const ProgressReporter &progress);
     std::string Pull(int repoId, const std::string &remoteName, const std::string &branchName,
                      const std::string &username, const std::string &password,
-                     const ProgressReporter &progress);
+                     const ProxyConfig &proxy, const ProgressReporter &progress);
     std::string Push(int repoId, const std::string &remoteName, const std::string &branchName,
                      const std::string &username, const std::string &password,
-                     const ProgressReporter &progress);
+                     const ProxyConfig &proxy, const ProgressReporter &progress);
 
     // N-API bindings
     Napi::Object Init(Napi::Env env, Napi::Object exports);

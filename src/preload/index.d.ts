@@ -94,6 +94,19 @@ export interface GitConfig {
 export interface GitProgress {
   percent: number
   total: number
+  received?: number
+  message?: string
+}
+
+export interface GitGraphCommit extends GitCommit {
+  isMerge: boolean
+  isOnHead: boolean
+  refs: string[]
+}
+
+export interface GitCommitGraph {
+  headOid: string
+  commits: GitGraphCommit[]
 }
 
 export interface GitDiffSummaryFile {
@@ -172,11 +185,19 @@ export interface MergeToolPreset {
   detectNames: string[]
 }
 
+export type ProxyMode = 'auto' | 'none' | 'specified'
+
+export interface ProxySettings {
+  mode: ProxyMode
+  url: string
+}
+
 export interface AppSettings {
   mergeTool: MergeToolId
   executable: string
   args: string
   autoLaunch: boolean
+  proxy: ProxySettings
 }
 
 export interface MergeToolResult {
@@ -229,7 +250,10 @@ declare global {
         error?: string
       }>
       onGitProgress: (
-        callback: (payload: { method: string; progress: GitProgress }) => void
+        callback: (payload: {
+          method: string
+          progress: { percent: number; total: number; received: number; message: string }
+        }) => void
       ) => () => void
     }
   }

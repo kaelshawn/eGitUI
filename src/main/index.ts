@@ -142,12 +142,35 @@ app.whenReady().then(() => {
       const { method, args = {} } = payload || {}
       try {
         if (isAsyncMethod(method)) {
-          const data = await callAsync(method, args, (progress) => {
+          const startedAt = Date.now()
+          let lastEventAt = startedAt
+          let lastProgress = { percent: 0, total: 0, received: 0, message: '' }
+          const sendProgress = (progress: typeof lastProgress): void => {
             if (!event.sender.isDestroyed()) {
               event.sender.send('git:progress', { method, progress })
             }
-          })
-          return { ok: true, data }
+          }
+          const heartbeat = setInterval(() => {
+            const elapsed = Math.floor((Date.now() - startedAt) / 1000)
+            if (Date.now() - lastEventAt >= 5000) {
+              sendProgress({
+                ...lastProgress,
+                message: `Still working... elapsed ${elapsed}s (${
+                  lastProgress.received
+                }/${lastProgress.total || '?'} objects)`
+              })
+            }
+          }, 5000)
+          try {
+            const data = await callAsync(method, args, (progress) => {
+              lastEventAt = Date.now()
+              lastProgress = progress
+              sendProgress(progress)
+            })
+            return { ok: true, data }
+          } finally {
+            clearInterval(heartbeat)
+          }
         }
         if (isSyncMethod(method)) {
           const data = callSync(method, args)

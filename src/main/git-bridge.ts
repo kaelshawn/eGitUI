@@ -3,6 +3,7 @@ import { is } from '@electron-toolkit/utils'
 import { createRequire } from 'module'
 import { existsSync } from 'fs'
 import { join, resolve } from 'path'
+import { getSettings } from './settings'
 
 type GitAddon = Record<string, (...args: unknown[]) => unknown> & {
   git_status_api: (path: string) => string
@@ -54,6 +55,7 @@ export const SYNC_METHODS = [
   'checkoutBranch',
   'deleteBranch',
   'listCommits',
+  'getCommitGraph',
   'getRemotes',
   'addRemote',
   'getDiff',
@@ -99,14 +101,27 @@ export function callSync<T = unknown>(method: SyncMethod, args: Record<string, u
 export function callAsync<T = unknown>(
   method: AsyncMethod,
   args: Record<string, unknown> = {},
-  onProgress?: (progress: { percent: number; total: number }) => void
+  onProgress?: (progress: {
+    percent: number
+    total: number
+    received: number
+    message: string
+  }) => void
 ): Promise<T> {
   const addon = getGitAddon()
   const fn = addon[method]
   if (typeof fn !== 'function') {
     return Promise.reject(new Error(`Native addon does not export "${method}"`))
   }
-  const result = onProgress ? fn.call(addon, args, onProgress) : fn.call(addon, args)
+  const proxy = getSettings().proxy
+  const effectiveArgs = {
+    ...args,
+    proxyMode: proxy.mode,
+    proxyUrl: proxy.url
+  }
+  const result = onProgress
+    ? fn.call(addon, effectiveArgs, onProgress)
+    : fn.call(addon, effectiveArgs)
 
   return Promise.resolve(result).then((value) => parseResult<T>(value))
 }

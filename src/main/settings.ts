@@ -21,11 +21,19 @@ export interface MergeToolPreset {
   detectNames: string[]
 }
 
+export type ProxyMode = 'auto' | 'none' | 'specified'
+
+export interface ProxySettings {
+  mode: ProxyMode
+  url: string
+}
+
 export interface AppSettings {
   mergeTool: MergeToolId
   executable: string
   args: string
   autoLaunch: boolean
+  proxy: ProxySettings
 }
 
 export const MERGE_TOOL_PRESETS: MergeToolPreset[] = [
@@ -118,7 +126,8 @@ export function defaultSettings(): AppSettings {
     mergeTool: 'beyond-compare',
     executable: preset.executable,
     args: preset.args,
-    autoLaunch: false
+    autoLaunch: false,
+    proxy: { mode: 'auto', url: '' }
   }
 }
 
@@ -131,11 +140,20 @@ export function getSettings(): AppSettings {
     const id = MERGE_TOOL_PRESETS.some((preset) => preset.id === parsed.mergeTool)
       ? (parsed.mergeTool as MergeToolId)
       : defaults.mergeTool
+    const rawProxy = parsed.proxy as Partial<ProxySettings> | undefined
+    const mode: ProxyMode =
+      rawProxy?.mode === 'none' || rawProxy?.mode === 'specified' || rawProxy?.mode === 'auto'
+        ? rawProxy.mode
+        : defaults.proxy.mode
     return {
       mergeTool: id,
       executable: typeof parsed.executable === 'string' ? parsed.executable : defaults.executable,
       args: typeof parsed.args === 'string' ? parsed.args : defaults.args,
-      autoLaunch: typeof parsed.autoLaunch === 'boolean' ? parsed.autoLaunch : defaults.autoLaunch
+      autoLaunch: typeof parsed.autoLaunch === 'boolean' ? parsed.autoLaunch : defaults.autoLaunch,
+      proxy: {
+        mode,
+        url: typeof rawProxy?.url === 'string' ? rawProxy.url : defaults.proxy.url
+      }
     }
   } catch {
     return defaults
@@ -148,11 +166,20 @@ export function saveSettings(input: Partial<AppSettings>): AppSettings {
     input.mergeTool && MERGE_TOOL_PRESETS.some((preset) => preset.id === input.mergeTool)
       ? input.mergeTool
       : current.mergeTool
+  const rawProxy = input.proxy
+  const proxy: ProxySettings = {
+    mode:
+      rawProxy?.mode === 'none' || rawProxy?.mode === 'specified' || rawProxy?.mode === 'auto'
+        ? rawProxy.mode
+        : current.proxy.mode,
+    url: typeof rawProxy?.url === 'string' ? rawProxy.url.trim() : current.proxy.url
+  }
   const next: AppSettings = {
     mergeTool: id,
     executable: typeof input.executable === 'string' ? input.executable : current.executable,
     args: typeof input.args === 'string' ? input.args : current.args,
-    autoLaunch: typeof input.autoLaunch === 'boolean' ? input.autoLaunch : current.autoLaunch
+    autoLaunch: typeof input.autoLaunch === 'boolean' ? input.autoLaunch : current.autoLaunch,
+    proxy
   }
   const file = settingsPath()
   mkdirSync(dirname(file), { recursive: true })

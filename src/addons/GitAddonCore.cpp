@@ -1,13 +1,19 @@
 #include "GitAddonAPI.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <deque>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
 #include <stdexcept>
+#include <thread>
+#include <vector>
 
 namespace GitAddonAPI
 {
@@ -734,11 +740,13 @@ namespace GitAddonAPI
         return json.Take();
     }
 
-    static void CheckoutCommit(git_repository *repo, git_object *commitObj)
+    static void CheckoutCommit(git_repository *repo, git_object *commitObj, bool force = false)
     {
         git_checkout_options opts;
         Check(git_checkout_options_init(&opts, GIT_CHECKOUT_OPTIONS_VERSION), "checkout init");
-        opts.checkout_strategy = GIT_CHECKOUT_SAFE;
+        opts.checkout_strategy = force
+            ? (GIT_CHECKOUT_FORCE | GIT_CHECKOUT_REMOVE_UNTRACKED)
+            : GIT_CHECKOUT_SAFE;
         Check(git_checkout_tree(repo, commitObj, &opts), "Unable to checkout working tree");
     }
 
@@ -782,7 +790,7 @@ namespace GitAddonAPI
         return json.Take();
     }
 
-    std::string CheckoutBranch(int repoId, const std::string &name)
+    std::string CheckoutBranch(int repoId, const std::string &name, bool force)
     {
         git_repository *repo = GetRepositoryManager().Get(repoId);
         if (!repo) throw std::runtime_error("Repository not found");
@@ -819,7 +827,10 @@ namespace GitAddonAPI
             git_reference_free(localRef);
         }
 
-        CheckoutCommit(repo, commitObj);
+        if (force) {
+            (void)git_repository_state_cleanup(repo);
+        }
+        CheckoutCommit(repo, commitObj, force);
         std::string refName = "refs/heads/" + localName;
         Check(git_repository_set_head(repo, refName.c_str()), "Unable to switch HEAD");
         git_object_free(commitObj);
@@ -927,6 +938,123 @@ namespace GitAddonAPI
         git_revwalk_free(walker);
         if (ref) git_reference_free(ref);
         if (peeled) git_object_free(peeled);
+        return json.Take();
+    }
+
+    // Full commit DAG across all references so the UI can render branch topology.
+    std::string GetCommitGraph(int repoId, int limit)
+    {
+        git_repository *repo = GetRepositoryManager().Get(repoId);
+        if (!repo) throw std::runtime_error("Repository not found");
+        if (limit <= 0) limit = 200;
+        if (limit > 500) limit = 500;
+
+        std::string headOidStr;
+        git_oid headOid = {};
+        git_object *headObj = nullptr;
+        if (git_revparse_single(&headObj, repo, "HEAD^{commit}") == 0) {
+            headOid = *git_object_id(headObj);
+            headOidStr = OidToString(&headOid);
+            git_object_free(headObj);
+        }
+
+        // Map every ref tip to all labels pointing at the same commit.
+        std::map<std::string, std::vector<std::string>> refsByOid;
+        std::vector<git_oid> tips;
+        git_reference_iterator *refIter = nullptr;
+        Check(git_reference_iterator_new(&refIter, repo), "Unable to iterate references");
+        git_reference *ref = nullptr;
+        while (git_reference_next(&ref, refIter) == 0) {
+            git_object *obj = nullptr;
+            if (git_reference_peel(&obj, ref, GIT_OBJ_COMMIT) == 0) {
+                std::string oid = OidToString(git_object_id(obj));
+                std::string fullName = git_reference_name(ref) ? git_reference_name(ref) : "";
+                std::string label = fullName;
+                if (fullName == "HEAD") {
+                    label = "HEAD";
+                } else if (fullName.rfind("refs/heads/", 0) == 0) {
+                    label = fullName.substr(11);
+                } else if (fullName.rfind("refs/remotes/", 0) == 0) {
+                    label = fullName.substr(13);
+                } else if (fullName.rfind("refs/tags/", 0) == 0) {
+                    label = "tag: " + fullName.substr(10);
+                }
+                refsByOid[oid].push_back(label);
+                tips.push_back(*git_object_id(obj));
+            }
+            git_object_free(obj);
+            git_reference_free(ref);
+        }
+        git_reference_iterator_free(refIter);
+
+        // Determine which commits belong to HEAD's ancestry.
+        std::set<std::string> headAncestors;
+        if (!headOidStr.empty()) {
+            git_revwalk *headWalk = nullptr;
+            if (git_revwalk_new(&headWalk, repo) == 0) {
+                git_revwalk_push(headWalk, &headOid);
+                git_revwalk_sorting(headWalk, GIT_SORT_TOPOLOGICAL);
+                git_oid oid;
+                while (git_revwalk_next(&oid, headWalk) == 0) {
+                    headAncestors.insert(OidToString(&oid));
+                }
+                git_revwalk_free(headWalk);
+            }
+        }
+
+        git_revwalk *walker = nullptr;
+        Check(git_revwalk_new(&walker, repo), "Unable to create commit walker");
+        for (const auto &tip : tips) {
+            git_revwalk_push(walker, &tip);
+        }
+        git_revwalk_sorting(walker, static_cast<git_sort_t>(GIT_SORT_TOPOLOGICAL | GIT_SORT_TIME));
+
+        JsonBuilder json;
+        json.BeginObject();
+        json.Pair("headOid", headOidStr);
+        json.Key("commits");
+        json.BeginArray();
+        git_oid oid;
+        int emitted = 0;
+        while (emitted < limit && git_revwalk_next(&oid, walker) == 0) {
+            git_commit *commit = nullptr;
+            if (git_commit_lookup(&commit, repo, &oid) != 0) continue;
+            std::string oidStr = OidToString(git_commit_id(commit));
+            unsigned int parentCount = git_commit_parentcount(commit);
+
+            json.BeginObject();
+            json.Pair("oid", oidStr);
+            json.Pair("message", git_commit_message(commit) ? git_commit_message(commit) : "");
+            json.Pair("summary", git_commit_summary(commit) ? git_commit_summary(commit) : "");
+            AppendSignatureScalar(json, "author", git_commit_author(commit));
+            AppendSignatureScalar(json, "committer", git_commit_committer(commit));
+            json.PairNum("time", static_cast<long long>(git_commit_time(commit)));
+            json.PairBool("isMerge", parentCount > 1);
+            json.PairBool("isOnHead", headAncestors.count(oidStr) != 0);
+            json.Key("parents");
+            json.BeginArray();
+            for (unsigned int i = 0; i < parentCount; ++i) {
+                git_commit *parent = nullptr;
+                if (git_commit_parent(&parent, commit, i) == 0) {
+                    json.Str(OidToString(git_commit_id(parent)));
+                    git_commit_free(parent);
+                }
+            }
+            json.EndArray();
+            json.Key("refs");
+            json.BeginArray();
+            auto refIt = refsByOid.find(oidStr);
+            if (refIt != refsByOid.end()) {
+                for (const auto &label : refIt->second) json.Str(label);
+            }
+            json.EndArray();
+            json.EndObject();
+            git_commit_free(commit);
+            ++emitted;
+        }
+        json.EndArray();
+        json.EndObject();
+        git_revwalk_free(walker);
         return json.Take();
     }
 
@@ -1177,7 +1305,11 @@ namespace GitAddonAPI
         std::string username;
         std::string password;
         int credAttempts = 0;
+        int submoduleDepth = 0;
+        int stageIndex = 0;
+        int stageCount = 0;
         std::string pushRejection;
+        ProxyConfig proxy;
         ProgressReporter progress;
     };
 
@@ -1216,11 +1348,64 @@ namespace GitAddonAPI
     static int TransferProgressCallback(const git_transfer_progress *stats, void *payload)
     {
         auto *ctx = static_cast<RemoteContext *>(payload);
-        if (ctx && ctx->progress) {
-            ctx->progress(static_cast<int>(stats->received_objects),
-                          static_cast<int>(stats->total_objects));
+        if (ctx && ctx->progress && stats) {
+            std::ostringstream msg;
+            if (ctx->submoduleDepth > 0) {
+                msg << "Submodule transfer: received " << stats->received_objects << "/"
+                    << stats->total_objects << " objects";
+            } else {
+                msg << "Receiving objects: " << stats->received_objects << "/" << stats->total_objects
+                    << " (indexed " << stats->indexed_objects << ", local "
+                    << stats->local_objects << ", downloaded "
+                    << (stats->received_bytes / 1024) << " KB)";
+            }
+            int received = static_cast<int>(stats->received_objects);
+            int total = static_cast<int>(stats->total_objects);
+            if (ctx->stageCount > 0 && ctx->submoduleDepth == 0) {
+                int localPercent = total > 0 ? (received * 100) / total : 0;
+                received = ctx->stageIndex * 100 + localPercent;
+                total = ctx->stageCount * 100;
+            }
+            ctx->progress(received, total, msg.str());
         }
         return 0;
+    }
+
+    static int SidebandProgressCallback(const char *str, int len, void *payload)
+    {
+        auto *ctx = static_cast<RemoteContext *>(payload);
+        if (ctx && ctx->progress && str && len > 0) {
+            std::string text(str, static_cast<size_t>(len));
+            while (!text.empty() && (text.back() == '\r' || text.back() == '\n')) {
+                text.pop_back();
+            }
+            if (!text.empty()) {
+                if (ctx->submoduleDepth > 0) {
+                    ctx->progress(-1, -1, "Submodule remote: " + text);
+                } else {
+                    ctx->progress(-1, -1, "Remote: " + text);
+                }
+            }
+        }
+        return 0;
+    }
+
+    struct SubmoduleLogContext
+    {
+        RemoteContext *ctx = nullptr;
+        std::string label;
+    };
+
+    static void SubmoduleCheckoutProgressCb(const char *path, size_t completed_steps,
+                                            size_t total_steps, void *payload)
+    {
+        auto *state = static_cast<SubmoduleLogContext *>(payload);
+        if (state && state->ctx && state->ctx->progress) {
+            std::ostringstream msg;
+            msg << state->label << ": checkout " << completed_steps << "/" << total_steps;
+            if (path && completed_steps == 0) msg << " (" << path << ")";
+            state->ctx->progress(-1, -1, msg.str());
+        }
     }
 
     static int PushUpdateCallback(const char *refname, const char *status, void *payload)
@@ -1236,14 +1421,193 @@ namespace GitAddonAPI
     {
         git_remote_init_callbacks(&callbacks, GIT_REMOTE_CALLBACKS_VERSION);
         callbacks.credentials = CredentialCallback;
+        callbacks.sideband_progress = SidebandProgressCallback;
         callbacks.transfer_progress = TransferProgressCallback;
         callbacks.push_update_reference = PushUpdateCallback;
         callbacks.payload = &ctx;
     }
 
+    static void ApplyProxy(git_proxy_options &proxyOpts, const ProxyConfig &proxy)
+    {
+        git_proxy_options_init(&proxyOpts, GIT_PROXY_OPTIONS_VERSION);
+        if (proxy.mode == "none") {
+            proxyOpts.type = GIT_PROXY_NONE;
+        } else if (proxy.mode == "specified" && !proxy.url.empty()) {
+            proxyOpts.type = GIT_PROXY_SPECIFIED;
+            proxyOpts.url = proxy.url.c_str();
+        } else {
+            proxyOpts.type = GIT_PROXY_AUTO;
+        }
+    }
+
+    static std::string MaskProxyUrl(const std::string &url)
+    {
+        auto at = url.find('@');
+        if (at == std::string::npos) return url;
+        auto scheme = url.find("://");
+        if (scheme == std::string::npos) return url;
+        return url.substr(0, scheme + 3) + "***:***@" + url.substr(at + 1);
+    }
+
+    struct SubmoduleWalkState
+    {
+        RemoteContext *ctx = nullptr;
+        std::string prefix;
+        int depth = 0;
+        int failures = 0;
+    };
+
+    static int SubmoduleForeachCb(git_submodule *submodule, const char *name, void *payload)
+    {
+        auto *state = static_cast<SubmoduleWalkState *>(payload);
+        if (!state || !state->ctx || !name || state->depth >= 5) return 0;
+        std::string label = state->prefix + name;
+        if (state->ctx->progress) {
+            state->ctx->progress(-1, -1, "Cloning submodule: " + label);
+        }
+
+        git_submodule_update_options opts;
+        Check(git_submodule_update_options_init(&opts, GIT_SUBMODULE_UPDATE_OPTIONS_VERSION),
+              "submodule update options init");
+        state->ctx->submoduleDepth = state->depth + 1;
+        SetupCallbacks(opts.fetch_opts.callbacks, *state->ctx);
+        ApplyProxy(opts.fetch_opts.proxy_opts, state->ctx->proxy);
+        SubmoduleLogContext logCtx{state->ctx, label};
+        opts.checkout_opts.progress_cb = SubmoduleCheckoutProgressCb;
+        opts.checkout_opts.progress_payload = &logCtx;
+
+        int err = git_submodule_update(submodule, 1, &opts);
+        state->ctx->submoduleDepth = state->depth;
+        if (err < 0) {
+            ++state->failures;
+            const git_error *last = git_error_last();
+            std::string detail = last && last->message ? last->message : "unknown error";
+            if (state->ctx->progress) {
+                state->ctx->progress(-1, -1, "Submodule failed: " + label + " - " + detail);
+            }
+            return 0;
+        }
+        if (state->ctx->progress) {
+            state->ctx->progress(-1, -1, "Submodule done: " + label);
+        }
+
+        git_repository *subRepo = nullptr;
+        if (git_submodule_open(&subRepo, submodule) == 0) {
+            SubmoduleWalkState child{state->ctx, label + "/", state->depth + 1, 0};
+            git_submodule_foreach(subRepo, SubmoduleForeachCb, &child);
+            state->failures += child.failures;
+            git_repository_free(subRepo);
+        }
+        return 0;
+    }
+
+    struct CloneRefInfo
+    {
+        std::string name;
+        std::string oid;
+        bool local = false;
+    };
+
+    static std::string NormalizeRemoteUrl(const std::string &url)
+    {
+        std::string s = url;
+        while (!s.empty() && (s.back() == '/' || s.back() == '\\')) s.pop_back();
+        if (s.size() > 4 && s.substr(s.size() - 4) == ".git") s.resize(s.size() - 4);
+        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
+            return static_cast<char>(std::tolower(c));
+        });
+        return s;
+    }
+
+    static bool IsRefAvailableLocally(git_repository *repo, const std::string &remoteName,
+                                      const std::string &refName, const std::string &expectedOid)
+    {
+        if (refName.rfind("refs/heads/", 0) != 0) return false;
+        std::string tracking = "refs/remotes/" + remoteName + "/" + refName.substr(11);
+        git_reference *ref = nullptr;
+        if (git_reference_lookup(&ref, repo, tracking.c_str()) != 0) return false;
+        const git_oid *oid = git_reference_target(ref);
+        bool ok = oid && OidToString(oid) == expectedOid;
+        git_reference_free(ref);
+        return ok;
+    }
+
+    static std::string CloneStatePath(const std::string &localPath)
+    {
+        return (std::filesystem::path(localPath) / ".git" / "egitui-clone-state").string();
+    }
+
+    static int ReadCloneStep(const std::string &localPath, const std::string &targetRef)
+    {
+        std::ifstream in(CloneStatePath(localPath));
+        if (!in) return -1;
+        std::string line;
+        int step = -1;
+        while (std::getline(in, line)) {
+            if (line.rfind("target=", 0) == 0 && line.substr(7) != targetRef) return -1;
+            if (line.rfind("step=", 0) == 0) {
+                try {
+                    step = std::stoi(line.substr(5));
+                } catch (...) {
+                    return -1;
+                }
+            }
+        }
+        return step;
+    }
+
+    static void WriteCloneStep(const std::string &localPath, const std::string &targetRef, int step)
+    {
+        std::ofstream out(CloneStatePath(localPath), std::ios::trunc);
+        out << "target=" << targetRef << "\nstep=" << step << "\n";
+    }
+
+    static void FetchBatchWithRetry(git_remote *remote, const std::vector<std::string> &refspecs,
+                                    RemoteContext &ctx, const ProxyConfig &proxy, int depth,
+                                    const std::string &label)
+    {
+        std::vector<char *> pointers;
+        pointers.reserve(refspecs.size());
+        for (const auto &spec : refspecs) {
+            pointers.push_back(const_cast<char *>(spec.c_str()));
+        }
+        git_strarray arr{pointers.empty() ? nullptr : pointers.data(), pointers.size()};
+
+        git_fetch_options opts;
+        Check(git_fetch_options_init(&opts, GIT_FETCH_OPTIONS_VERSION), "fetch options init");
+        SetupCallbacks(opts.callbacks, ctx);
+        ApplyProxy(opts.proxy_opts, proxy);
+        opts.download_tags = GIT_REMOTE_DOWNLOAD_TAGS_AUTO;
+        opts.depth = depth;
+
+        const int maxAttempts = 3;
+        std::string lastError;
+        for (int attempt = 1; attempt <= maxAttempts; ++attempt) {
+            ctx.credAttempts = 0;
+            int err = git_remote_fetch(remote, &arr, &opts, "clone");
+            if (err == 0) return;
+            lastError = LastGitError(("Fetch failed for " + label).c_str());
+            if (ctx.progress) {
+                ctx.progress(-1, -1, lastError);
+            }
+            if (attempt < maxAttempts) {
+                int delay = attempt * 2;
+                if (ctx.progress) {
+                    ctx.progress(-1, -1, "Retrying " + label + " in " + std::to_string(delay) +
+                                         "s (attempt " + std::to_string(attempt + 1) + "/" +
+                                         std::to_string(maxAttempts) + ")");
+                }
+                std::this_thread::sleep_for(std::chrono::seconds(delay));
+            }
+        }
+        throw std::runtime_error(lastError + " (partial download kept; click Continue clone to resume)");
+    }
+
     std::string Clone(const std::string &url, const std::string &localPath,
                       const std::string &branch, const std::string &username,
-                      const std::string &password, const ProgressReporter &progress)
+                      const std::string &password, bool recursiveSubmodules,
+                      const ProxyConfig &proxy, const ProgressReporter &progress,
+                      bool chunked)
     {
         if (url.empty()) throw std::runtime_error("Repository URL is required");
         if (localPath.empty()) throw std::runtime_error("Local path is required");
@@ -1251,19 +1615,252 @@ namespace GitAddonAPI
         RemoteContext ctx;
         ctx.username = username;
         ctx.password = password;
+        ctx.proxy = proxy;
         ctx.progress = progress;
 
-        git_clone_options opts;
-        Check(git_clone_options_init(&opts, GIT_CLONE_OPTIONS_VERSION), "clone options init");
-        SetupCallbacks(opts.fetch_opts.callbacks, ctx);
-        if (!branch.empty()) {
-            opts.checkout_branch = branch.c_str();
+        if (ctx.progress) {
+            ctx.progress(0, 0, "Connecting to remote: " + url);
+            if (proxy.mode == "specified" && !proxy.url.empty()) {
+                ctx.progress(0, 0, "Using proxy: " + MaskProxyUrl(proxy.url));
+            } else if (proxy.mode == "none") {
+                ctx.progress(0, 0, "Proxy disabled");
+            }
         }
 
-        git_repository *cloned = nullptr;
-        Check(git_clone(&cloned, url.c_str(), localPath.c_str(), &opts), "Clone failed");
-        git_repository_free(cloned);
-        return OpenRepository(localPath);
+        const std::filesystem::path dir(localPath);
+        if (std::filesystem::exists(dir) && !std::filesystem::is_directory(dir)) {
+            throw std::runtime_error("Target path exists and is not a directory: " + localPath);
+        }
+
+        git_repository *repo = nullptr;
+        git_remote *remote = nullptr;
+        try {
+            if (std::filesystem::exists(dir)) {
+                if (std::filesystem::exists(dir / ".git")) {
+                    Check(git_repository_open(&repo, localPath.c_str()),
+                          "Target folder is not a valid Git repository");
+                    if (git_remote_lookup(&remote, repo, "origin") != 0) {
+                        throw std::runtime_error(
+                            "Target folder already contains a Git repository without an origin remote");
+                    }
+                    const char *originUrl = git_remote_url(remote);
+                    if (!originUrl || NormalizeRemoteUrl(originUrl) != NormalizeRemoteUrl(url)) {
+                        throw std::runtime_error("Target folder belongs to a different remote: " +
+                                                 std::string(originUrl ? originUrl : ""));
+                    }
+                    if (ctx.progress) ctx.progress(0, 0, "Resuming partial clone at " + localPath);
+                } else {
+                    if (!std::filesystem::is_empty(dir)) {
+                        throw std::runtime_error(
+                            "Target folder already exists and is not a Git repository: " + localPath);
+                    }
+                    Check(git_repository_init(&repo, localPath.c_str(), false),
+                          "Unable to initialize repository");
+                    Check(git_remote_create(&remote, repo, "origin", url.c_str()),
+                          "Unable to create origin remote");
+                    if (ctx.progress) ctx.progress(0, 0, "Initialized repository for resumable clone");
+                }
+            } else {
+                Check(git_repository_init(&repo, localPath.c_str(), false),
+                      "Unable to initialize repository");
+                Check(git_remote_create(&remote, repo, "origin", url.c_str()),
+                      "Unable to create origin remote");
+                if (ctx.progress) ctx.progress(0, 0, "Initialized repository for resumable clone");
+            }
+
+            git_remote_connect_options connectOpts;
+            Check(git_remote_connect_options_init(&connectOpts, GIT_REMOTE_CONNECT_OPTIONS_VERSION),
+                  "connect options init");
+            SetupCallbacks(connectOpts.callbacks, ctx);
+            ApplyProxy(connectOpts.proxy_opts, proxy);
+            Check(git_remote_connect_ext(remote, GIT_DIRECTION_FETCH, &connectOpts),
+                  "Unable to connect to remote");
+            const git_remote_head **heads = nullptr;
+            size_t headCount = 0;
+            Check(git_remote_ls(&heads, &headCount, remote), "Unable to list remote refs");
+
+            std::vector<CloneRefInfo> branches;
+            std::string remoteHeadSymref;
+            std::string remoteHeadOid;
+            for (size_t i = 0; i < headCount; ++i) {
+                const git_remote_head *h = heads[i];
+                if (!h || !h->name) continue;
+                std::string name = h->name;
+                if (name == "HEAD") {
+                    if (h->symref_target) remoteHeadSymref = h->symref_target;
+                    remoteHeadOid = OidToString(&h->oid);
+                    continue;
+                }
+                if (name.rfind("refs/heads/", 0) == 0) {
+                    branches.push_back({name, OidToString(&h->oid), h->local == 1});
+                }
+            }
+            git_remote_disconnect(remote);
+            if (branches.empty()) throw std::runtime_error("Remote has no branches");
+
+            std::string targetRef;
+            if (!branch.empty()) {
+                targetRef = branch.rfind("refs/heads/", 0) == 0 ? branch : "refs/heads/" + branch;
+                bool found = false;
+                for (const auto &b : branches) {
+                    if (b.name == targetRef) { found = true; break; }
+                }
+                if (!found) throw std::runtime_error("Branch not found on remote: " + branch);
+            } else if (!remoteHeadSymref.empty() && remoteHeadSymref.rfind("refs/heads/", 0) == 0) {
+                targetRef = remoteHeadSymref;
+            } else {
+                for (const auto &b : branches) {
+                    if (b.oid == remoteHeadOid) { targetRef = b.name; break; }
+                }
+                if (targetRef.empty()) targetRef = branches[0].name;
+            }
+            const std::string targetBranch = targetRef.substr(11);
+            std::string targetOid;
+            for (const auto &b : branches) {
+                if (b.name == targetRef) { targetOid = b.oid; break; }
+            }
+
+            if (chunked) {
+                // Depth ladder: each step downloads a small incremental slice and is recorded
+                // in .git, so an interrupted download resumes from the last completed step.
+                static const int kDepths[] = {1, 10, 50, 200, 1000, GIT_FETCH_DEPTH_UNSHALLOW};
+                const int stepCount = static_cast<int>(sizeof(kDepths) / sizeof(kDepths[0]));
+                int startStep = ReadCloneStep(localPath, targetRef);
+                if (startStep < 0 || startStep > stepCount) startStep = 0;
+                if (startStep > 0 && ctx.progress) {
+                    ctx.progress(-1, -1, "Resuming chunked download from step " +
+                                         std::to_string(startStep + 1) + "/" +
+                                         std::to_string(stepCount));
+                }
+                ctx.stageCount = stepCount;
+                ctx.stageIndex = startStep;
+                std::string targetSpec = "+" + targetRef + ":refs/remotes/origin/" + targetBranch;
+                for (int step = startStep; step < stepCount; ++step) {
+                    if (ctx.progress) {
+                        ctx.progress(-1, -1, "Downloading history chunk " +
+                                             std::to_string(step + 1) + "/" +
+                                             std::to_string(stepCount) +
+                                             (kDepths[step] == GIT_FETCH_DEPTH_UNSHALLOW
+                                                  ? " (full history)" : ""));
+                    }
+                    FetchBatchWithRetry(remote, {targetSpec}, ctx, proxy, kDepths[step], targetBranch);
+                    ctx.stageIndex = step + 1;
+                    WriteCloneStep(localPath, targetRef, step + 1);
+                }
+                ctx.stageIndex = 0;
+                ctx.stageCount = 0;
+
+                std::vector<std::string> restSpecs;
+                for (const auto &b : branches) {
+                    if (b.name == targetRef) continue;
+                    if (IsRefAvailableLocally(repo, "origin", b.name, b.oid)) continue;
+                    restSpecs.push_back("+" + b.name + ":refs/remotes/origin/" + b.name.substr(11));
+                }
+                if (ctx.progress && !restSpecs.empty()) {
+                    ctx.progress(-1, -1, "Fetching remaining branches (" +
+                                         std::to_string(restSpecs.size()) + ")");
+                }
+                const size_t groupSize = 8;
+                for (size_t i = 0; i < restSpecs.size(); i += groupSize) {
+                    size_t end = std::min(i + groupSize, restSpecs.size());
+                    std::vector<std::string> group(restSpecs.begin() + i, restSpecs.begin() + end);
+                    FetchBatchWithRetry(remote, group, ctx, proxy, GIT_FETCH_DEPTH_FULL,
+                                        "remaining branches");
+                }
+            } else {
+                std::vector<std::vector<std::string>> batches;
+                if (!IsRefAvailableLocally(repo, "origin", targetRef, targetOid)) {
+                    batches.push_back({"+" + targetRef + ":refs/remotes/origin/" + targetBranch});
+                } else if (ctx.progress) {
+                    ctx.progress(-1, -1, "Already downloaded: " + targetBranch);
+                }
+
+                std::vector<std::string> rest;
+                for (const auto &b : branches) {
+                    if (b.name == targetRef) continue;
+                    if (IsRefAvailableLocally(repo, "origin", b.name, b.oid)) {
+                        if (ctx.progress) ctx.progress(-1, -1, "Already downloaded: " + b.name.substr(11));
+                        continue;
+                    }
+                    rest.push_back("+" + b.name + ":refs/remotes/origin/" + b.name.substr(11));
+                }
+                const size_t groupSize = 8;
+                for (size_t i = 0; i < rest.size(); i += groupSize) {
+                    size_t end = std::min(i + groupSize, rest.size());
+                    batches.push_back(std::vector<std::string>(rest.begin() + i, rest.begin() + end));
+                }
+
+                ctx.stageCount = static_cast<int>(batches.size());
+                ctx.stageIndex = 0;
+                for (size_t i = 0; i < batches.size(); ++i) {
+                    std::string label = i == 0 ? targetBranch : "branch group " + std::to_string(i + 1);
+                    if (ctx.progress) {
+                        ctx.progress(-1, -1, "Fetching " + label + " (" +
+                                             std::to_string(i + 1) + "/" +
+                                             std::to_string(batches.size()) + ")");
+                    }
+                    FetchBatchWithRetry(remote, batches[i], ctx, proxy, GIT_FETCH_DEPTH_FULL, label);
+                    ctx.stageIndex = static_cast<int>(i + 1);
+                }
+                ctx.stageIndex = 0;
+                ctx.stageCount = 0;
+            }
+
+            if (git_repository_head_unborn(repo) == 1) {
+                git_oid targetId;
+                Check(git_oid_fromstr(&targetId, targetOid.c_str()), "Invalid target commit OID");
+                std::string localBranchRef = "refs/heads/" + targetBranch;
+                git_reference *branchRef = nullptr;
+                Check(git_reference_create(&branchRef, repo, localBranchRef.c_str(),
+                                           &targetId, true, "clone"),
+                      "Unable to create local branch");
+                git_reference_free(branchRef);
+                git_reference *headRef = nullptr;
+                Check(git_reference_symbolic_create(&headRef, repo, "HEAD",
+                                                    localBranchRef.c_str(), true, "clone"),
+                      "Unable to set HEAD");
+                git_reference_free(headRef);
+                git_config *cfg = nullptr;
+                if (git_repository_config(&cfg, repo) == 0) {
+                    git_config_set_string(cfg, ("branch." + targetBranch + ".remote").c_str(), "origin");
+                    git_config_set_string(cfg, ("branch." + targetBranch + ".merge").c_str(),
+                                          targetRef.c_str());
+                    git_config_free(cfg);
+                }
+                git_checkout_options coOpts;
+                Check(git_checkout_options_init(&coOpts, GIT_CHECKOUT_OPTIONS_VERSION),
+                      "checkout options init");
+                coOpts.checkout_strategy = GIT_CHECKOUT_SAFE;
+                Check(git_checkout_head(repo, &coOpts), "Unable to checkout cloned tree");
+            }
+
+            std::error_code ec;
+            std::filesystem::remove(CloneStatePath(localPath), ec);
+            if (ctx.progress) ctx.progress(100, 100, "Main repository cloned");
+            git_remote_free(remote);
+            git_repository_free(repo);
+            remote = nullptr;
+            repo = nullptr;
+
+            if (recursiveSubmodules) {
+                git_repository *subRepo = nullptr;
+                Check(git_repository_open(&subRepo, localPath.c_str()),
+                      "Unable to open cloned repository");
+                SubmoduleWalkState state{&ctx, "", 0, 0};
+                git_submodule_foreach(subRepo, SubmoduleForeachCb, &state);
+                git_repository_free(subRepo);
+                if (ctx.progress) {
+                    ctx.progress(100, 100, state.failures > 0
+                        ? "Submodules finished with " + std::to_string(state.failures) + " failure(s)"
+                        : "All submodules cloned");
+                }
+            }
+            return OpenRepository(localPath);
+        } catch (...) {
+            if (remote) git_remote_free(remote);
+            if (repo) git_repository_free(repo);
+            throw;
+        }
     }
 
     static git_remote *LookupRemote(git_repository *repo, const std::string &remoteName)
@@ -1277,7 +1874,7 @@ namespace GitAddonAPI
 
     std::string Fetch(int repoId, const std::string &remoteName,
                       const std::string &username, const std::string &password,
-                      const ProgressReporter &progress)
+                      const ProxyConfig &proxy, const ProgressReporter &progress)
     {
         std::string path = GetRepositoryManager().Path(repoId);
         if (path.empty()) throw std::runtime_error("Repository not found");
@@ -1293,6 +1890,7 @@ namespace GitAddonAPI
             git_fetch_options opts;
             Check(git_fetch_options_init(&opts, GIT_FETCH_OPTIONS_VERSION), "fetch options init");
             SetupCallbacks(opts.callbacks, ctx);
+            ApplyProxy(opts.proxy_opts, proxy);
             Check(git_remote_fetch(remote, nullptr, &opts, "fetch"), "Fetch failed");
             std::string name = remoteName.empty() ? DefaultRemoteName(repo) : remoteName;
             git_remote_free(remote);
@@ -1312,7 +1910,7 @@ namespace GitAddonAPI
 
     std::string Pull(int repoId, const std::string &remoteName, const std::string &branchName,
                      const std::string &username, const std::string &password,
-                     const ProgressReporter &progress)
+                     const ProxyConfig &proxy, const ProgressReporter &progress)
     {
         std::string path = GetRepositoryManager().Path(repoId);
         if (path.empty()) throw std::runtime_error("Repository not found");
@@ -1339,6 +1937,7 @@ namespace GitAddonAPI
             git_fetch_options fetchOpts;
             Check(git_fetch_options_init(&fetchOpts, GIT_FETCH_OPTIONS_VERSION), "fetch options init");
             SetupCallbacks(fetchOpts.callbacks, ctx);
+            ApplyProxy(fetchOpts.proxy_opts, proxy);
             Check(git_remote_fetch(remote, nullptr, &fetchOpts, "pull: Fetching"), "Fetch failed");
 
             Check(git_repository_head(&headRef, repo), "No branch checked out");
@@ -1444,7 +2043,7 @@ namespace GitAddonAPI
 
     std::string Push(int repoId, const std::string &remoteName, const std::string &branchName,
                      const std::string &username, const std::string &password,
-                     const ProgressReporter &progress)
+                     const ProxyConfig &proxy, const ProgressReporter &progress)
     {
         std::string path = GetRepositoryManager().Path(repoId);
         if (path.empty()) throw std::runtime_error("Repository not found");
@@ -1469,6 +2068,7 @@ namespace GitAddonAPI
             git_push_options opts;
             Check(git_push_options_init(&opts, GIT_PUSH_OPTIONS_VERSION), "push options init");
             SetupCallbacks(opts.callbacks, ctx);
+            ApplyProxy(opts.proxy_opts, proxy);
             int err = git_remote_push(remote, &spec.array, &opts);
             if (err < 0) {
                 throw std::runtime_error(ctx.pushRejection.empty()
@@ -1909,14 +2509,22 @@ namespace GitAddonAPI
                   "checkout init");
             checkoutOpts.checkout_strategy = GIT_CHECKOUT_SAFE;
             int mergeErr = git_merge(repo, heads, 1, &mergeOpts, &checkoutOpts);
-            if (mergeErr == GIT_ECONFLICT ||
-                git_repository_state(repo) == GIT_REPOSITORY_STATE_MERGE) {
+            if (mergeErr != 0 && mergeErr != GIT_ECONFLICT) {
+                Check(mergeErr, "Merge failed");
+            }
+            git_index *mergeIndex = nullptr;
+            Check(git_repository_index(&mergeIndex, repo), "Unable to open index");
+            bool hasConflicts = git_index_has_conflicts(mergeIndex) == 1;
+            git_index_free(mergeIndex);
+            if (hasConflicts) {
                 json.Pair("status", "conflicts");
                 json.Key("conflicts");
                 AppendConflictsJson(json, repo);
             } else {
-                Check(mergeErr, "Merge failed");
-                std::string oid = CreateMergeCommitFromState(repo, message);
+                std::string mergeMessage = message.empty()
+                    ? "Merge branch '" + source + "' into " + HeadBranchName(repo)
+                    : message;
+                std::string oid = CreateMergeCommitFromState(repo, mergeMessage);
                 json.Pair("status", "merged");
                 json.Pair("oid", oid);
             }

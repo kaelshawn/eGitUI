@@ -21,11 +21,17 @@ const api = {
   git: (method: string, args?: Record<string, unknown>) =>
     ipcRenderer.invoke('git:invoke', { method, args }),
   onGitProgress: (
-    callback: (payload: { method: string; progress: { percent: number; total: number } }) => void
+    callback: (payload: {
+      method: string
+      progress: { percent: number; total: number; received: number; message: string }
+    }) => void
   ): (() => void) => {
     const listener = (
       _event: Electron.IpcRendererEvent,
-      payload: { method: string; progress: { percent: number; total: number } }
+      payload: {
+        method: string
+        progress: { percent: number; total: number; received: number; message: string }
+      }
     ): void => callback(payload)
     ipcRenderer.on('git:progress', listener)
     return () => ipcRenderer.removeListener('git:progress', listener)

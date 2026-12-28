@@ -1,5 +1,6 @@
 #include "GitAddonAPI.h"
 
+#include <chrono>
 #include <cstdlib>
 #include <exception>
 #include <iostream>
@@ -58,6 +59,14 @@ namespace GitAddonAPI
             return result;
         }
 
+        ProxyConfig GetProxyConfig(const Napi::Object &opts)
+        {
+            ProxyConfig config;
+            config.mode = GetString(opts, "proxyMode", "auto");
+            config.url = GetString(opts, "proxyUrl");
+            return config;
+        }
+
         template <typename Fn>
         Napi::Value SyncCall(const Napi::CallbackInfo &info, Fn fn)
         {
@@ -93,22 +102,47 @@ namespace GitAddonAPI
                 try {
                     ProgressReporter reporter;
                     if (hasProgress_) {
-                        reporter = [this](int received, int total) {
-                            int percent = total > 0
-                                              ? static_cast<int>((received * 100) / total)
-                                              : 0;
-                            if (percent < 0) percent = 0;
-                            if (percent > 100) percent = 100;
-                            if (percent == lastPercent_) return;
+                        reporter = [this](int received, int total, const std::string &message) {
+                            int percent = lastPercent_ < 0 ? 0 : lastPercent_;
+                            if (total > 0 && received >= 0) {
+                                percent = static_cast<int>((received * 100) / total);
+                                if (percent < 0) percent = 0;
+                                if (percent > 100) percent = 100;
+                            }
+                            if (percent == lastPercent_ && message == lastMessage_) return;
+                            bool important =
+                                message.rfind("Remote: ", 0) == 0 ||
+                                message.rfind("Connecting", 0) == 0 ||
+                                message.rfind("Using proxy", 0) == 0 ||
+                                message.rfind("Proxy disabled", 0) == 0 ||
+                                message.rfind("Cloning submodule", 0) == 0 ||
+                                message.rfind("Fetching ", 0) == 0 ||
+                                message.rfind("Fetched ", 0) == 0 ||
+                                message.rfind("Retrying ", 0) == 0 ||
+                                message.rfind("Resuming ", 0) == 0 ||
+                                message.rfind("Downloading history chunk", 0) == 0 ||
+                                message.rfind("Already downloaded", 0) == 0 ||
+                                message.find("cloned") != std::string::npos ||
+                                message.find("done") != std::string::npos ||
+                                message.find("failed") != std::string::npos;
+                            auto now = std::chrono::steady_clock::now();
+                            if (!important &&
+                                now - lastEmit_ < std::chrono::milliseconds(100)) {
+                                return;
+                            }
+                            lastEmit_ = now;
                             lastPercent_ = percent;
-                            auto *data = new std::pair<int, int>(percent, total);
+                            lastMessage_ = message;
+                            auto *data = new ProgressData{percent, total, received, message};
                             tsfn_.NonBlockingCall(
                                 data,
                                 [](Napi::Env env, Napi::Function jsCallback,
-                                   std::pair<int, int> *item) {
+                                   ProgressData *item) {
                                     Napi::Object payload = Napi::Object::New(env);
-                                    payload.Set("percent", Napi::Number::New(env, item->first));
-                                    payload.Set("total", Napi::Number::New(env, item->second));
+                                    payload.Set("percent", Napi::Number::New(env, item->percent));
+                                    payload.Set("total", Napi::Number::New(env, item->total));
+                                    payload.Set("received", Napi::Number::New(env, item->received));
+                                    payload.Set("message", Napi::String::New(env, item->message));
                                     jsCallback.Call({payload});
                                     delete item;
                                 });
@@ -143,11 +177,21 @@ namespace GitAddonAPI
                 }
             }
 
+            struct ProgressData
+            {
+                int percent;
+                int total;
+                int received;
+                std::string message;
+            };
+
             Napi::Promise::Deferred deferred_;
             std::function<std::string(const ProgressReporter &)> work_;
             Napi::ThreadSafeFunction tsfn_;
             bool hasProgress_ = false;
             int lastPercent_ = -1;
+            std::string lastMessage_;
+            std::chrono::steady_clock::time_point lastEmit_{};
             std::string result_;
         };
 
@@ -268,7 +312,8 @@ namespace GitAddonAPI
 
         exports.Set("checkoutBranch", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
             return SyncCall(info, [](const Napi::Object &opts) {
-                return CheckoutBranch(GetInt(opts, "repoId", -1), GetString(opts, "name"));
+                return CheckoutBranch(GetInt(opts, "repoId", -1), GetString(opts, "name"),
+                                      GetBool(opts, "force", false));
             });
         }));
 
@@ -283,6 +328,12 @@ namespace GitAddonAPI
             return SyncCall(info, [](const Napi::Object &opts) {
                 return ListCommits(GetInt(opts, "repoId", -1), GetString(opts, "branchName"),
                                    GetInt(opts, "limit", 50), GetInt(opts, "skip", 0));
+            });
+        }));
+
+        exports.Set("getCommitGraph", Napi::Function::New(env, [](const Napi::CallbackInfo &info) {
+            return SyncCall(info, [](const Napi::Object &opts) {
+                return GetCommitGraph(GetInt(opts, "repoId", -1), GetInt(opts, "limit", 200));
             });
         }));
 
@@ -391,8 +442,13 @@ namespace GitAddonAPI
                 auto branch = GetString(opts, "branch");
                 auto username = GetString(opts, "username");
                 auto password = GetString(opts, "password");
-                return [url, localPath, branch, username, password](const ProgressReporter &progress) {
-                    return Clone(url, localPath, branch, username, password, progress);
+                auto recursiveSubmodules = GetBool(opts, "recursiveSubmodules", false);
+                auto chunked = GetBool(opts, "chunked", false);
+                auto proxy = GetProxyConfig(opts);
+                return [url, localPath, branch, username, password,
+                        recursiveSubmodules, chunked, proxy](const ProgressReporter &progress) {
+                    return Clone(url, localPath, branch, username, password,
+                                 recursiveSubmodules, proxy, progress, chunked);
                 };
             });
         }));
@@ -403,8 +459,9 @@ namespace GitAddonAPI
                 auto remote = GetString(opts, "remote");
                 auto username = GetString(opts, "username");
                 auto password = GetString(opts, "password");
-                return [repoId, remote, username, password](const ProgressReporter &progress) {
-                    return Fetch(repoId, remote, username, password, progress);
+                auto proxy = GetProxyConfig(opts);
+                return [repoId, remote, username, password, proxy](const ProgressReporter &progress) {
+                    return Fetch(repoId, remote, username, password, proxy, progress);
                 };
             });
         }));
@@ -416,8 +473,10 @@ namespace GitAddonAPI
                 auto branch = GetString(opts, "branch");
                 auto username = GetString(opts, "username");
                 auto password = GetString(opts, "password");
-                return [repoId, remote, branch, username, password](const ProgressReporter &progress) {
-                    return Pull(repoId, remote, branch, username, password, progress);
+                auto proxy = GetProxyConfig(opts);
+                return [repoId, remote, branch, username, password,
+                        proxy](const ProgressReporter &progress) {
+                    return Pull(repoId, remote, branch, username, password, proxy, progress);
                 };
             });
         }));
@@ -429,8 +488,10 @@ namespace GitAddonAPI
                 auto branch = GetString(opts, "branch");
                 auto username = GetString(opts, "username");
                 auto password = GetString(opts, "password");
-                return [repoId, remote, branch, username, password](const ProgressReporter &progress) {
-                    return Push(repoId, remote, branch, username, password, progress);
+                auto proxy = GetProxyConfig(opts);
+                return [repoId, remote, branch, username, password,
+                        proxy](const ProgressReporter &progress) {
+                    return Push(repoId, remote, branch, username, password, proxy, progress);
                 };
             });
         }));

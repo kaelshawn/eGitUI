@@ -107,8 +107,22 @@ export default function CheckoutModal({
                 )}
               </div>
               {blocked && analysis.blockingFiles.length > 0 && (
-                <div className="mt-2 text-[11px] text-amber-300/90">
-                  有 {analysis.blockingFiles.length} 个文件会与切换冲突，需要先处理。
+                <div className="mt-3">
+                  <div className="text-[11px] text-amber-300/90 mb-1.5">
+                    有 {analysis.blockingFiles.length} 个文件会与切换冲突（可能是被忽略或未跟踪的文件与目标分支路径重叠）：
+                  </div>
+                  <div className="max-h-32 overflow-y-auto rounded-lg border border-amber-500/25 bg-amber-500/5">
+                    {analysis.blockingFiles.map((path) => (
+                      <div
+                        key={path}
+                        className="flex items-center gap-2 px-3 py-1.5 text-xs border-b border-amber-500/10 last:border-0"
+                      >
+                        <span className="status-chip conflicted">!</span>
+                        <IconFile size={12} className="text-amber-400/70 shrink-0" />
+                        <span className="mono truncate flex-1 text-slate-200">{path}</span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
@@ -129,7 +143,7 @@ export default function CheckoutModal({
                 {
                   id: 'discard' as const,
                   title: '丢弃本地修改并切换',
-                  desc: '重置工作区与未跟踪文件，此操作不可撤销'
+                  desc: '强制覆盖冲突路径，重置工作区与未跟踪文件，此操作不可撤销'
                 }
               ].map((option) => (
                 <label

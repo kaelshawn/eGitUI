@@ -5,9 +5,11 @@ import type {
   CheckoutAnalysis,
   GitBranch,
   GitCommit,
+  GitCommitGraph,
   GitConfig,
   GitConflicts,
   GitDiff,
+  GitProgress,
   GitRepositoryInfo,
   GitStash,
   GitStatus,
@@ -57,6 +59,13 @@ export interface ToastMessage {
   message: string
 }
 
+export interface CloneLogEntry {
+  id: number
+  time: string
+  message: string
+  level: 'info' | 'progress' | 'error'
+}
+
 interface AppState {
   view: 'home' | 'repo'
   recent: string[]
@@ -65,6 +74,7 @@ interface AppState {
   status: GitStatus
   branches: GitBranch[]
   commits: GitCommit[]
+  graph: GitCommitGraph
   selectedBranch: string
   activeTab: MainTab
   diffMode: DiffMode
@@ -72,15 +82,20 @@ interface AppState {
   diff: GitDiff
   commitMessage: string
   busy: string | null
-  progress: { method: string; percent: number; total: number } | null
+  progress: ({ method: string } & GitProgress) | null
+  cloneLogs: CloneLogEntry[]
   toast: ToastMessage | null
   progressBound: boolean
   settings: AppSettings | null
   presets: MergeToolPreset[]
+  settingsOpen: boolean
+  settingsTab: 'merge' | 'proxy'
   stashes: GitStash[]
   conflicts: GitConflicts
 
   bindProgress: () => void
+  openSettings: (tab?: 'merge' | 'proxy') => void
+  closeSettings: () => void
   loadSettings: () => Promise<void>
   saveSettings: (patch: Partial<AppSettings>) => Promise<boolean>
   loadStashes: () => Promise<void>
@@ -92,6 +107,7 @@ interface AppState {
   goHome: () => void
   openRepository: (path: string) => Promise<boolean>
   refresh: () => Promise<void>
+  loadGraph: () => Promise<void>
   loadDiff: (mode: DiffMode, oid?: string | null) => Promise<void>
   setActiveTab: (tab: MainTab) => void
   setCommitMessage: (message: string) => void
@@ -100,7 +116,7 @@ interface AppState {
   unstage: (paths?: string[]) => Promise<void>
   discard: (paths?: string[], includeUntracked?: boolean) => Promise<boolean>
   commit: () => Promise<boolean>
-  checkoutBranch: (name: string) => Promise<boolean>
+  checkoutBranch: (name: string, force?: boolean) => Promise<boolean>
   createBranch: (name: string, checkout: boolean) => Promise<boolean>
   deleteBranch: (name: string) => Promise<boolean>
   addRemote: (name: string, url: string) => Promise<boolean>
@@ -110,7 +126,10 @@ interface AppState {
     branch?: string
     username?: string
     password?: string
+    recursiveSubmodules?: boolean
+    chunked?: boolean
   }) => Promise<boolean>
+  clearCloneLogs: () => void
   fetch: () => Promise<void>
   pull: () => Promise<void>
   push: () => Promise<void>
@@ -135,8 +154,26 @@ interface AppState {
 }
 
 let toastSeq = 0
+let cloneLogSeq = 0
 
 export const useAppStore = create<AppState>((set, get) => {
+  const appendCloneLog = (
+    message: string,
+    level: CloneLogEntry['level'] = 'info'
+  ): void => {
+    if (!message) return
+    const logs = get().cloneLogs
+    const last = logs[logs.length - 1]
+    if (last && last.message === message && last.level === level) return
+    const entry: CloneLogEntry = {
+      id: ++cloneLogSeq,
+      time: new Date().toLocaleTimeString('zh-CN', { hour12: false }),
+      message,
+      level
+    }
+    set({ cloneLogs: [...logs.slice(-499), entry] })
+  }
+
   const run = async <T>(
     busyLabel: string,
     method: string,
@@ -162,6 +199,7 @@ export const useAppStore = create<AppState>((set, get) => {
     status: emptyStatus,
     branches: [],
     commits: [],
+    graph: { headOid: '', commits: [] },
     selectedBranch: '',
     activeTab: 'changes',
     diffMode: 'unstaged',
@@ -170,10 +208,13 @@ export const useAppStore = create<AppState>((set, get) => {
     commitMessage: '',
     busy: null,
     progress: null,
+    cloneLogs: [],
     toast: null,
     progressBound: false,
     settings: null,
     presets: [],
+    settingsOpen: false,
+    settingsTab: 'proxy',
     stashes: [],
     conflicts: { inMerge: false, files: [] },
 
@@ -181,9 +222,25 @@ export const useAppStore = create<AppState>((set, get) => {
       if (get().progressBound) return
       set({ progressBound: true })
       window.api.onGitProgress(({ method, progress }) => {
-        set({ progress: { method, percent: progress.percent, total: progress.total } })
+        set({
+          progress: {
+            method,
+            percent: progress.percent,
+            total: progress.total,
+            received: progress.received,
+            message: progress.message
+          }
+        })
+        if (method === 'clone') {
+          appendCloneLog(progress.message || '', 'progress')
+        }
       })
     },
+
+    clearCloneLogs: () => set({ cloneLogs: [] }),
+
+    openSettings: (tab = 'proxy') => set({ settingsOpen: true, settingsTab: tab }),
+    closeSettings: () => set({ settingsOpen: false }),
 
     notify: (type, message) => {
       set({ toast: { id: ++toastSeq, type, message } })
@@ -257,6 +314,7 @@ export const useAppStore = create<AppState>((set, get) => {
         status: emptyStatus,
         branches: [],
         commits: [],
+        graph: { headOid: '', commits: [] },
         diff: emptyDiff,
         commitMessage: '',
         activeTab: 'changes',
@@ -294,7 +352,7 @@ export const useAppStore = create<AppState>((set, get) => {
       const repoId = repo.repoId
       const mode = get().diffMode
       const oid = get().diffCommitOid
-      const [status, branches, commits, config, diff, info] = await Promise.all([
+      const [status, branches, commits, config, diff, info, graph] = await Promise.all([
         git<GitStatus>('getStatus', { repoId }),
         git<GitBranch[]>('listBranches', { repoId }),
         git<GitCommit[]>('listCommits', { repoId, branchName: '', limit: 100, skip: 0 }).catch(
@@ -302,7 +360,10 @@ export const useAppStore = create<AppState>((set, get) => {
         ),
         git<GitConfig>('getConfig', { repoId }),
         git<GitDiff>('getDiff', { repoId, mode, oid: oid || '' }).catch(() => emptyDiff),
-        git<GitRepositoryInfo>('getRepositoryInfo', { repoId })
+        git<GitRepositoryInfo>('getRepositoryInfo', { repoId }),
+        git<GitCommitGraph>('getCommitGraph', { repoId, limit: 200 }).catch(
+          () => ({ headOid: '', commits: [] }) as GitCommitGraph
+        )
       ])
       set({
         status,
@@ -311,6 +372,7 @@ export const useAppStore = create<AppState>((set, get) => {
         config,
         diff,
         repo: info,
+        graph,
         selectedBranch: status.headBranch || info.headBranch || ''
       })
       const [stashes, conflicts] = await Promise.all([
@@ -320,6 +382,16 @@ export const useAppStore = create<AppState>((set, get) => {
         )
       ])
       set({ stashes, conflicts })
+    },
+
+    loadGraph: async () => {
+      const repo = get().repo
+      if (!repo) return
+      const data = await run<GitCommitGraph>('graph', 'getCommitGraph', {
+        repoId: repo.repoId,
+        limit: 200
+      })
+      if (data) set({ graph: data })
     },
 
     loadDiff: async (mode, oid = null) => {
@@ -397,11 +469,15 @@ export const useAppStore = create<AppState>((set, get) => {
       return true
     },
 
-    checkoutBranch: async (name) => {
+    checkoutBranch: async (name, force = false) => {
       const repo = get().repo
       if (!repo) return false
       if (name === get().status.headBranch) return true
-      const result = await run('checkout', 'checkoutBranch', { repoId: repo.repoId, name })
+      const result = await run('checkout', 'checkoutBranch', {
+        repoId: repo.repoId,
+        name,
+        force
+      })
       if (result) {
         await get().refresh()
         get().notify('success', `Switched to ${name}`)
@@ -444,15 +520,32 @@ export const useAppStore = create<AppState>((set, get) => {
       return true
     },
 
-    clone: async ({ url, localPath, branch, username, password }) => {
+    clone: async ({ url, localPath, branch, username, password, recursiveSubmodules, chunked }) => {
+      set({ cloneLogs: [] })
+      appendCloneLog(
+        `Clone ${url} -> ${localPath}${recursiveSubmodules ? ' (with submodules)' : ''}${
+          chunked ? ' (chunked)' : ''
+        }`,
+        'info'
+      )
       const result = await run<GitRepositoryInfo>('cloning', 'clone', {
         url,
         localPath,
         branch: branch || '',
         username: username || '',
-        password: password || ''
+        password: password || '',
+        recursiveSubmodules: Boolean(recursiveSubmodules),
+        chunked: Boolean(chunked)
       })
-      if (!result) return false
+      if (!result) {
+        appendCloneLog(get().toast?.message || 'Clone failed', 'error')
+        appendCloneLog(
+          '已保留下载进度，点击「继续下载」可从断点恢复，无需重头开始',
+          'info'
+        )
+        return false
+      }
+      appendCloneLog('Clone succeeded', 'info')
       get().notify('success', 'Repository cloned')
       return get().openRepository(result.path)
     },
