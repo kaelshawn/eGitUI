@@ -1,0 +1,30 @@
+# Linux packaging image for eGitUI (builds git-helper.node + AppImage/deb/snap)
+ARG NODE_IMAGE=node:20-bookworm
+FROM ${NODE_IMAGE}
+
+ARG HTTP_PROXY
+ARG HTTPS_PROXY
+ARG ALL_PROXY
+ARG NO_PROXY
+ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential cmake ninja-build pkg-config git curl ca-certificates file \
+    python3 python3-pip python3-venv \
+    xz-utils unzip zip fakeroot dpkg-dev squashfs-tools libfuse2 \
+    libgtk-3-0 libnss3 libasound2 libatk-bridge2.0-0 libatk1.0-0 \
+    libx11-xcb1 libxcomposite1 libxdamage1 libxrandr2 libgbm1 \
+    libxkbcommon0 libpango-1.0-0 libcairo2 libcups2 libdrm2 \
+    libatspi2.0-0 libxshmfence1 libxss1 libxtst6 libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN python3 -m venv /opt/conan-venv \
+    && /opt/conan-venv/bin/pip install --no-cache-dir --index-url "${PIP_INDEX_URL}" "conan>=2.0,<3.0"
+
+ENV PATH="/opt/conan-venv/bin:${PATH}" \
+    CONAN_HOME=/root/.conan2 \
+    DEBIAN_FRONTEND=noninteractive \
+    TZ=Asia/Shanghai
+
+WORKDIR /workspace
+CMD ["bash", "docker/scripts/build-linux.sh"]

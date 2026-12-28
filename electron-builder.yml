@@ -41,6 +41,7 @@ linux:
     - deb
   maintainer: electronjs.org
   category: Utility
+  syncDesktopName: true
 appImage:
   artifactName: ${name}-${version}.${ext}
 npmRebuild: false

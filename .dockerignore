@@ -1,0 +1,10 @@
+.git
+.vscode
+node_modules
+out
+dist
+addons
+vcpkg_installed
+resources/addons
+docker/sdk
+*.log
