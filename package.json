@@ -1,5 +1,5 @@
 {
-  "name": "gitextensions-electron-app",
+  "name": "gitui-electron-app",
   "desktopName": "eGitUI",
   "version": "1.0.0",
   "description": "An Electron application with React and TypeScript",

@@ -47,7 +47,7 @@ function toMessage(error: unknown): string {
 }
 
 app.whenReady().then(() => {
-  electronApp.setAppUserModelId('com.electron-gitextensions')
+  electronApp.setAppUserModelId('com.electron-gitui')
 
   app.on('browser-window-created', (_, window) => {
     optimizer.watchWindowShortcuts(window)

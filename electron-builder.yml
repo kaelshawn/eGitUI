@@ -1,5 +1,5 @@
-appId: com.electron-gitextensions.app
-productName: gitextensions-electron-app
+appId: com.electron-gitui.app
+productName: gitui-electron-app
 directories:
   buildResources: build
 files:
@@ -18,7 +18,7 @@ files:
 asarUnpack:
   - resources/**
 win:
-  executableName: gitextensions-electron-app
+  executableName: gitui-electron-app
 nsis:
   artifactName: ${name}-${version}-setup.${ext}
   shortcutName: ${productName}
