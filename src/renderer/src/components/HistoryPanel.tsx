@@ -21,6 +21,15 @@ interface HistoryPanelProps {
   onCommitContextMenu?: (event: MouseEvent, oid: string) => void
 }
 
+function isNoiseRef(ref: string): boolean {
+  return (
+    ref.startsWith('refs/agents/') ||
+    ref.startsWith('refs/notes/') ||
+    ref.startsWith('refs/replace/') ||
+    ref === 'refs/stash'
+  )
+}
+
 function refStyle(ref: string): string {
   if (ref === 'HEAD') return 'bg-blue-500/20 text-blue-300 border-blue-500/30'
   if (ref.startsWith('tag: ')) return 'bg-amber-500/15 text-amber-300 border-amber-500/30'
@@ -35,10 +44,11 @@ function CommitRefs({
   refs: string[]
   onContextMenu?: (event: MouseEvent, name: string, isRemote: boolean) => void
 }): JSX.Element | null {
-  if (!refs.length) return null
+  const visibleRefs = refs.filter((ref) => !isNoiseRef(ref))
+  if (!visibleRefs.length) return null
   return (
     <span className="flex items-center gap-1 shrink-0">
-      {refs.map((ref) => (
+      {visibleRefs.map((ref) => (
         <span
           key={ref}
           className={`text-[10px] px-1.5 py-0.5 rounded border font-medium ${refStyle(ref)}`}
@@ -70,6 +80,8 @@ export default function HistoryPanel({
   const [selectedOid, setSelectedOid] = useState<string | null>(null)
   const [commitDiff, setCommitDiff] = useState<GitDiff>({ mode: 'commit', files: [] })
   const [loading, setLoading] = useState(false)
+  const [showBranchTips, setShowBranchTips] = useState(true)
+  const [expandBranchTips, setExpandBranchTips] = useState(false)
 
   const visibleCommits = useMemo<GitGraphCommit[]>(
     () => (scope === 'head' ? graph.commits.filter((c) => c.isOnHead) : graph.commits),
@@ -91,7 +103,7 @@ export default function HistoryPanel({
     const tips: { name: string; isOnHead: boolean; color: string; oid: string }[] = []
     for (const commit of graph.commits) {
       for (const ref of commit.refs) {
-        if (ref === 'HEAD' || ref.startsWith('tag: ')) continue
+        if (ref === 'HEAD' || ref.startsWith('tag: ') || isNoiseRef(ref)) continue
         tips.push({
           name: ref,
           isOnHead: commit.isOnHead,
@@ -101,7 +113,7 @@ export default function HistoryPanel({
       }
     }
     return tips
-  }, [graph.commits, layout.nodes, colors])
+  }, [graph.commits, colors])
 
   const selectCommit = async (oid: string): Promise<void> => {
     setSelectedOid(oid)
@@ -156,54 +168,81 @@ export default function HistoryPanel({
           </span>
           {highlightedBranch && (
             <button
-              className="ml-auto text-[10px] px-2 py-0.5 rounded-full border border-blue-500/40 bg-blue-500/15 text-blue-200 hover:bg-blue-500/25"
+              className="text-[10px] px-2 py-0.5 rounded-full border border-blue-500/40 bg-blue-500/15 text-blue-200 hover:bg-blue-500/25"
               onClick={() => setHighlightedBranch(null)}
               title={t('history.clearHighlight')}
             >
               {t('history.highlighting', { name: highlightedBranch })}
             </button>
           )}
-          <button
-            className={`${highlightedBranch ? '' : 'ml-auto '}toolbar-btn !h-6 !px-2 text-[11px]`}
-            onClick={reload}
-            title={t('common.refresh')}
-          >
-            {t('common.refresh')}
-          </button>
+          <div className="ml-auto flex items-center gap-1.5">
+            <button
+              className={`toolbar-btn !h-6 !px-2 text-[11px] ${
+                showBranchTips ? '!border-blue-500/40 !text-blue-300' : ''
+              }`}
+              onClick={() => setShowBranchTips((v) => !v)}
+              title={t('history.toggleRefs')}
+            >
+              <IconBranch size={12} /> {t('history.refsCount', { count: branchTips.length })}
+            </button>
+            <button
+              className="toolbar-btn !h-6 !px-2 text-[11px]"
+              onClick={reload}
+              title={t('common.refresh')}
+            >
+              {t('common.refresh')}
+            </button>
+          </div>
         </div>
 
-        {branchTips.length > 0 && (
-          <div className="flex items-center gap-2 flex-wrap px-4 py-2 border-b border-slate-800 bg-[var(--bg)] shrink-0">
+        {showBranchTips && branchTips.length > 0 && (
+          <div className="flex items-center gap-2 px-4 py-1.5 border-b border-slate-800 bg-[var(--bg)] shrink-0">
             <IconBranch size={12} className="text-slate-500 shrink-0" />
-            {branchTips.map((tip) => (
-              <span
-                key={tip.name}
-                className={`inline-flex items-center gap-1.5 text-[10px] px-2 py-0.5 rounded-full border ${
-                  tip.isOnHead
-                    ? 'border-slate-700/70 bg-slate-800/60 text-slate-300'
-                    : 'border-amber-500/30 bg-amber-500/10 text-amber-200'
-                }`}
-                title={
-                  tip.isOnHead
-                    ? t('history.tooltipMerged', { name: tip.name, branch: selectedBranch })
-                    : t('history.tooltipUnmerged', { name: tip.name, branch: selectedBranch })
-                }
-                onContextMenu={(e) => onBranchContextMenu?.(e, tip.name, tip.name.includes('/'))}
-              >
+            <div
+              className={`flex items-center gap-2 min-w-0 flex-1 ${
+                expandBranchTips
+                  ? 'flex-wrap max-h-36 overflow-y-auto'
+                  : 'flex-nowrap overflow-x-auto'
+              }`}
+            >
+              {branchTips.map((tip) => (
                 <span
-                  className="w-2 h-2 rounded-full shrink-0"
-                  style={{ background: tip.color }}
-                />
-                <span className="mono">{tip.name}</span>
-                {tip.name === selectedBranch ? (
-                  <span className="text-blue-300">{t('history.current')}</span>
-                ) : (
-                  <span className={tip.isOnHead ? 'text-emerald-400' : 'text-amber-300'}>
-                    {tip.isOnHead ? t('history.merged') : t('history.unmerged')}
-                  </span>
-                )}
-              </span>
-            ))}
+                  key={tip.name}
+                  className={`inline-flex items-center gap-1.5 text-[10px] px-2 py-0.5 rounded-full border shrink-0 ${
+                    tip.isOnHead
+                      ? 'border-slate-700/70 bg-slate-800/60 text-slate-300'
+                      : 'border-amber-500/30 bg-amber-500/10 text-amber-200'
+                  }`}
+                  title={
+                    tip.isOnHead
+                      ? t('history.tooltipMerged', { name: tip.name, branch: selectedBranch })
+                      : t('history.tooltipUnmerged', { name: tip.name, branch: selectedBranch })
+                  }
+                  onContextMenu={(e) => onBranchContextMenu?.(e, tip.name, tip.name.includes('/'))}
+                >
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{ background: tip.color }}
+                  />
+                  <span className="mono">{tip.name}</span>
+                  {tip.name === selectedBranch ? (
+                    <span className="text-blue-300">{t('history.current')}</span>
+                  ) : (
+                    <span className={tip.isOnHead ? 'text-emerald-400' : 'text-amber-300'}>
+                      {tip.isOnHead ? t('history.merged') : t('history.unmerged')}
+                    </span>
+                  )}
+                </span>
+              ))}
+            </div>
+            <button
+              className="shrink-0 text-[10px] px-2 py-0.5 rounded border border-slate-700 bg-[var(--surface)] text-slate-400 hover:text-slate-200"
+              onClick={() => setExpandBranchTips((v) => !v)}
+            >
+              {expandBranchTips
+                ? t('history.collapseRefs')
+                : t('history.expandRefs', { count: branchTips.length })}
+            </button>
           </div>
         )}
 
@@ -323,7 +362,7 @@ export default function HistoryPanel({
         {selectedOid ? (
           loading ? (
             <div className="flex-1 flex items-center justify-center text-xs text-slate-500">
-              Loading commit diff...
+              {t('common.loadingDiff')}
             </div>
           ) : (
             <DiffViewer files={commitDiff.files} commitOid={selectedOid} />
