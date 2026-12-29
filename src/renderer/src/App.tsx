@@ -6,6 +6,7 @@ import HomeView from './components/HomeView'
 import RepoView from './components/RepoView'
 import SettingsModal from './components/SettingsModal'
 import LanguageSwitcher from './components/LanguageSwitcher'
+import ThemeSwitcher from './components/ThemeSwitcher'
 import { useT } from './i18n'
 import { IconCpu, IconClose, IconSettings } from './components/Icons'
 
@@ -49,6 +50,7 @@ export default function App(): JSX.Element {
           </span>
         )}
         <LanguageSwitcher />
+        <ThemeSwitcher />
         <button
           className="toolbar-btn h-7! px-2.5!"
           onClick={() => openSettings('proxy')}

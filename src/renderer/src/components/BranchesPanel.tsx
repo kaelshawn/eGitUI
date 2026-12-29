@@ -161,7 +161,7 @@ export default function BranchesPanel({
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      <div className="flex items-center gap-2 px-5 py-3 border-b border-slate-800 bg-[#11161d] shrink-0">
+      <div className="flex items-center gap-2 px-5 py-3 border-b border-slate-800 bg-[var(--surface)] shrink-0">
         <IconBranch size={15} className="text-blue-400" />
         <span className="text-xs font-semibold text-slate-200">{t('branches.workflow')}</span>
         <span className="text-[11px] text-slate-500">
@@ -199,11 +199,11 @@ export default function BranchesPanel({
 
         {workflowTab === 'checkout' && (
           <div className="max-w-3xl space-y-5">
-            <div className="rounded-xl border border-slate-800 bg-[#11161d] p-4 space-y-3">
+            <div className="rounded-xl border border-slate-800 bg-[var(--surface)] p-4 space-y-3">
               <div className="text-xs font-semibold text-slate-200">{t('branches.checkoutTitle')}</div>
               <div className="flex items-center gap-2">
                 <select
-                  className="flex-1 bg-[#0d1117] border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-blue-500"
+                  className="flex-1 bg-[var(--bg)] border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-blue-500"
                   value={checkoutTarget || checkoutCandidates[0]?.name || ''}
                   onChange={(e) => {
                     setCheckoutTarget(e.target.value)
@@ -248,7 +248,7 @@ export default function BranchesPanel({
             </div>
 
             {checkoutAnalysis && (
-              <div className="rounded-xl border border-slate-800 bg-[#11161d] p-4 space-y-3">
+              <div className="rounded-xl border border-slate-800 bg-[var(--surface)] p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-slate-200">
                     {t('branches.checkoutAnalysis', { target: checkoutAnalysis.targetBranch })}
@@ -274,7 +274,7 @@ export default function BranchesPanel({
                   )}
                 </div>
                 {checkoutAnalysis.files.length > 0 && (
-                  <div className="rounded-lg border border-slate-800 bg-[#0d1117] max-h-60 overflow-y-auto">
+                  <div className="rounded-lg border border-slate-800 bg-[var(--bg)] max-h-60 overflow-y-auto">
                     {checkoutAnalysis.files.map((file) => (
                       <div
                         key={file.path}
@@ -295,11 +295,11 @@ export default function BranchesPanel({
 
         {workflowTab === 'merge' && (
           <div className="max-w-3xl space-y-5">
-            <div className="rounded-xl border border-slate-800 bg-[#11161d] p-4 space-y-3">
+            <div className="rounded-xl border border-slate-800 bg-[var(--surface)] p-4 space-y-3">
               <div className="text-xs font-semibold text-slate-200">{t('branches.mergeTitle')}</div>
               <div className="flex items-center gap-2">
                 <select
-                  className="flex-1 bg-[#0d1117] border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-blue-500"
+                  className="flex-1 bg-[var(--bg)] border border-slate-700 rounded-md px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-blue-500"
                   value={mergeSource || mergeCandidates[0]?.name || ''}
                   onChange={(e) => {
                     setMergeSource(e.target.value)
@@ -358,7 +358,7 @@ export default function BranchesPanel({
             </div>
 
             {mergeAnalysis && (
-              <div className="rounded-xl border border-slate-800 bg-[#11161d] p-4 space-y-3">
+              <div className="rounded-xl border border-slate-800 bg-[var(--surface)] p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-slate-200">
                     {t('branches.mergeAnalysis', {
@@ -376,7 +376,7 @@ export default function BranchesPanel({
                   <span>{t('branches.diffFiles', { count: mergeAnalysis.files.length })}</span>
                 </div>
                 {mergeAnalysis.files.length > 0 && (
-                  <div className="rounded-lg border border-slate-800 bg-[#0d1117] max-h-60 overflow-y-auto">
+                  <div className="rounded-lg border border-slate-800 bg-[var(--bg)] max-h-60 overflow-y-auto">
                     {mergeAnalysis.files.map((file) => (
                       <div
                         key={file.path}
@@ -400,7 +400,7 @@ export default function BranchesPanel({
         {workflowTab === 'conflicts' && (
           <div className="space-y-4">
             {!conflicts.inMerge && conflictList.length === 0 ? (
-              <div className="rounded-xl border border-slate-800 bg-[#11161d] p-8 text-center text-xs text-slate-500">
+              <div className="rounded-xl border border-slate-800 bg-[var(--surface)] p-8 text-center text-xs text-slate-500">
                 {t('branches.noConflicts')}
               </div>
             ) : (
@@ -418,7 +418,7 @@ export default function BranchesPanel({
                 {conflictList.map((file) => (
                   <div
                     key={file.path}
-                    className="rounded-xl border border-slate-800 bg-[#11161d] p-4 space-y-3"
+                    className="rounded-xl border border-slate-800 bg-[var(--surface)] p-4 space-y-3"
                   >
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="status-chip conflicted">!</span>
@@ -476,7 +476,7 @@ export default function BranchesPanel({
                       <div className="space-y-2 pt-1">
                         <div className="text-[10px] text-slate-500">{t('branches.editHint')}</div>
                         <textarea
-                          className="w-full h-52 bg-[#0d1117] border border-slate-700 rounded-md p-2.5 text-xs mono text-slate-200 focus:outline-none focus:border-blue-500 resize-y"
+                          className="w-full h-52 bg-[var(--bg)] border border-slate-700 rounded-md p-2.5 text-xs mono text-slate-200 focus:outline-none focus:border-blue-500 resize-y"
                           value={editContent}
                           onChange={(e) => setEditContent(e.target.value)}
                         />
@@ -503,7 +503,7 @@ export default function BranchesPanel({
                 ))}
 
                 {conflicts.inMerge && (
-                  <div className="rounded-xl border border-slate-800 bg-[#11161d] p-4 space-y-3">
+                  <div className="rounded-xl border border-slate-800 bg-[var(--surface)] p-4 space-y-3">
                     <div className="text-xs font-semibold text-slate-200">
                       {t('branches.completeMerge')}
                     </div>
@@ -546,7 +546,7 @@ export default function BranchesPanel({
 
         {workflowTab === 'stashes' && (
           <div className="max-w-3xl space-y-4">
-            <div className="rounded-xl border border-slate-800 bg-[#11161d] p-4 space-y-3">
+            <div className="rounded-xl border border-slate-800 bg-[var(--surface)] p-4 space-y-3">
               <div className="text-xs font-semibold text-slate-200">{t('branches.stashTitle')}</div>
               <div className="flex gap-2">
                 <Input
@@ -575,7 +575,7 @@ export default function BranchesPanel({
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-800 bg-[#11161d] p-4 space-y-3">
+            <div className="rounded-xl border border-slate-800 bg-[var(--surface)] p-4 space-y-3">
               <div className="text-xs font-semibold text-slate-200">
                 {t('branches.stashList', { count: stashes.length })}
               </div>
@@ -587,7 +587,7 @@ export default function BranchesPanel({
                 stashes.map((entry) => (
                   <div
                     key={`${entry.index}-${entry.oid}`}
-                    className="flex items-center gap-3 rounded-lg border border-slate-800 bg-[#0d1117] px-3 py-2.5"
+                    className="flex items-center gap-3 rounded-lg border border-slate-800 bg-[var(--bg)] px-3 py-2.5"
                   >
                     <span className="text-[10px] mono px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-300">
                       #{entry.index}

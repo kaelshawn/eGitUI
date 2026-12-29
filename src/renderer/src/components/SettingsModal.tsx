@@ -122,7 +122,7 @@ function SettingsDialog({
                   className={`flex items-start gap-2.5 rounded-lg border px-3 py-2.5 cursor-pointer transition-colors ${
                     proxyMode === option.id
                       ? 'border-blue-500/60 bg-blue-500/10'
-                      : 'border-slate-800 bg-[#11161d] hover:border-slate-700'
+                      : 'border-slate-800 bg-[var(--surface)] hover:border-slate-700'
                   }`}
                 >
                   <input
@@ -149,7 +149,7 @@ function SettingsDialog({
                     {t('settings.proxyAddress')}
                   </label>
                   <input
-                    className="w-full bg-[#0d1117] border border-slate-700 rounded-md px-2.5 py-1.5 text-xs mono text-slate-200 focus:outline-none focus:border-blue-500"
+                    className="w-full bg-[var(--bg)] border border-slate-700 rounded-md px-2.5 py-1.5 text-xs mono text-slate-200 focus:outline-none focus:border-blue-500"
                     value={proxyUrl}
                     onChange={(e) => setProxyUrl(e.target.value)}
                     placeholder="http://127.0.0.1:7890 or socks5://127.0.0.1:1080"
@@ -192,7 +192,7 @@ function SettingsDialog({
                     className={`text-left rounded-lg border px-3 py-2.5 transition-colors ${
                       toolId === preset.id
                         ? 'border-blue-500/60 bg-blue-500/10'
-                        : 'border-slate-800 bg-[#11161d] hover:border-slate-700'
+                        : 'border-slate-800 bg-[var(--surface)] hover:border-slate-700'
                     }`}
                     onClick={() => selectPreset(preset.id)}
                   >
@@ -215,7 +215,7 @@ function SettingsDialog({
                 </label>
                 <div className="flex gap-2">
                   <input
-                    className="flex-1 bg-[#0d1117] border border-slate-700 rounded-md px-2.5 py-1.5 text-xs mono text-slate-200 focus:outline-none focus:border-blue-500"
+                    className="flex-1 bg-[var(--bg)] border border-slate-700 rounded-md px-2.5 py-1.5 text-xs mono text-slate-200 focus:outline-none focus:border-blue-500"
                     value={executable}
                     onChange={(e) => setExecutable(e.target.value)}
                     placeholder="C:\\Program Files\\Beyond Compare 4\\BComp.exe"
@@ -251,7 +251,7 @@ function SettingsDialog({
                   {t('settings.argsTemplate')}
                 </label>
                 <input
-                  className="w-full bg-[#0d1117] border border-slate-700 rounded-md px-2.5 py-1.5 text-xs mono text-slate-200 focus:outline-none focus:border-blue-500"
+                  className="w-full bg-[var(--bg)] border border-slate-700 rounded-md px-2.5 py-1.5 text-xs mono text-slate-200 focus:outline-none focus:border-blue-500"
                   value={args}
                   onChange={(e) => setArgs(e.target.value)}
                   placeholder='"%local" "%remote" "%base" "%merged"'

@@ -230,7 +230,7 @@ export default function RepoView(): JSX.Element | null {
   return (
     <div className="flex flex-col flex-1 min-h-0">
       {/* Repository toolbar */}
-      <div className="flex items-center gap-3 px-4 py-2.5 border-b border-slate-800 bg-[#11161d] shrink-0">
+      <div className="flex items-center gap-3 px-4 py-2.5 border-b border-slate-800 bg-[var(--surface)] shrink-0">
         <button className="toolbar-btn !px-2" onClick={goHome} title={t('repo.backHome')}>
           <IconBack size={15} />
         </button>
@@ -667,7 +667,7 @@ export default function RepoView(): JSX.Element | null {
                   className={`flex items-start gap-2 rounded-lg border px-3 py-2 cursor-pointer ${
                     resetMode === opt.id
                       ? 'border-blue-500/60 bg-blue-500/10'
-                      : 'border-slate-800 bg-[#11161d]'
+                      : 'border-slate-800 bg-[var(--surface)]'
                   }`}
                 >
                   <input

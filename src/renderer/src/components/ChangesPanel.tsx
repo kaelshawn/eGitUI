@@ -121,7 +121,7 @@ export default function ChangesPanel(): JSX.Element {
         </div>
 
         {/* Commit box */}
-        <div className="border-t border-slate-800 bg-[#11161d] p-4 shrink-0">
+        <div className="border-t border-slate-800 bg-[var(--surface)] p-4 shrink-0">
           <div className="flex items-center gap-2 mb-2">
             <span className="text-xs font-semibold text-slate-200">{t('changes.commitMessage')}</span>
             <span className="text-[11px] text-slate-500 ml-auto">

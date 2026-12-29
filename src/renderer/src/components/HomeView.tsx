@@ -89,7 +89,7 @@ export default function HomeView(): JSX.Element {
         </button>
       </div>
 
-      <div className="rounded-xl border border-slate-800 bg-[#11161d] overflow-hidden">
+      <div className="rounded-xl border border-slate-800 bg-[var(--surface)] overflow-hidden">
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-800">
           <div className="flex items-center gap-2">
             <h2 className="text-sm font-semibold">{t('home.recent')}</h2>

@@ -4,7 +4,8 @@
 #   $env:HTTP_PROXY="http://192.168.3.11:10808"; $env:HTTPS_PROXY="http://192.168.3.11:10808"
 #
 # 方式 A（推荐，产物来自 macOS / CI 的预编译 addon）：
-#   将 darwin 架构的 git-helper.node（Electron 39.8.10 ABI）放到 native/darwin-x64/，
+#   可手动触发 .github/workflows/build-darwin-addon.yml 下载 darwin-x64 / darwin-arm64
+#   的 git-helper.node（Electron 39.8.10 ABI），放到 native/darwin-x64/（或 darwin-arm64/），
 #   然后执行：docker compose -f docker/docker-compose.mac.yml up --build
 #
 # 方式 B（纯 Docker 交叉编译，需自行提供 Apple macOS SDK）：

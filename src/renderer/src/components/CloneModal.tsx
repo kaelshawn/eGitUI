@@ -269,7 +269,7 @@ export default function CloneModal({ open, onClose }: Props): JSX.Element {
           )}
 
           {showLog && (
-            <div className="rounded-lg border border-slate-700/70 bg-[#0d1117] overflow-hidden">
+            <div className="rounded-lg border border-slate-700/70 bg-[var(--bg)] overflow-hidden">
               <button
                 type="button"
                 className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-slate-800/60 transition-colors"

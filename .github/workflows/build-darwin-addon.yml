@@ -1,0 +1,59 @@
+name: Build macOS native addon
+
+# 在真实 macOS runner 上编译 darwin 版 git-helper.node，
+# 下载 Actions 产物后放到本地 native/darwin-x64/ 或 native/darwin-arm64/，
+# 再执行 docker compose -f docker/docker-compose.mac.yml up --build
+on:
+  workflow_dispatch:
+
+jobs:
+  darwin-addon:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15-intel
+            arch: x64
+          - os: macos-15
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Conan
+        run: python3 -m pip install "conan>=2.0,<3.0"
+
+      - name: Install npm dependencies
+        run: npm install --no-audit --no-fund --ignore-scripts
+
+      - name: Resolve libgit2 with Conan
+        run: |
+          conan profile detect --force
+          conan install . \
+            -of build/conan \
+            -s build_type=Release \
+            -o "libgit2/*:shared=False" \
+            -o "libgit2/*:with_https=openssl" \
+            -o "libgit2/*:with_libssh2=True" \
+            --build=missing
+
+      - name: Compile git-helper.node
+        run: |
+          ELECTRON_VERSION="$(node -p "require('./package.json')['cmake-js'].runtimeVersion")"
+          npx cmake-js compile \
+            --runtime=electron \
+            --runtime-version="${ELECTRON_VERSION}" \
+            --arch=${{ matrix.arch }} \
+            --out=./addons \
+            --CDCMAKE_TOOLCHAIN_FILE="$PWD/build/conan/build/Release/generators/conan_toolchain.cmake" \
+            --CDCMAKE_BUILD_TYPE=Release
+          file resources/addons/git-helper.node
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: git-helper-darwin-${{ matrix.arch }}
+          path: resources/addons/git-helper.node

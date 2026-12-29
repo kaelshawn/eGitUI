@@ -18,6 +18,8 @@ const zh = {
   'common.pop': '弹出',
   'common.analyzing': '分析中…',
   'common.working': '进行中…',
+  'common.themeLight': '切换到亮色主题',
+  'common.themeDark': '切换到暗色主题',
 
   'app.settingsTooltip': 'Git 设置（网络代理、冲突合并工具）',
   'app.stack': 'Electron + React + node-addon-api',
@@ -353,6 +355,8 @@ const en: Record<MessageKey, string> = {
   'common.pop': 'Pop',
   'common.analyzing': 'Analyzing...',
   'common.working': 'Working...',
+  'common.themeLight': 'Switch to light theme',
+  'common.themeDark': 'Switch to dark theme',
 
   'app.settingsTooltip': 'Git settings (network proxy, merge tool)',
   'app.stack': 'Electron + React + node-addon-api',
@@ -686,6 +690,8 @@ const es: Record<MessageKey, string> = {
   'common.pop': 'Extraer',
   'common.analyzing': 'Analizando…',
   'common.working': 'Trabajando…',
+  'common.themeLight': 'Cambiar a tema claro',
+  'common.themeDark': 'Cambiar a tema oscuro',
 
   'app.settingsTooltip': 'Configuración de Git (proxy de red, herramienta de fusión)',
   'app.stack': 'Electron + React + node-addon-api',

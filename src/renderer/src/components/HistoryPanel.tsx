@@ -126,7 +126,7 @@ export default function HistoryPanel({
   return (
     <div className="flex flex-1 min-h-0">
       <div className="w-[54%] min-w-[380px] border-r border-slate-800 flex flex-col">
-        <div className="flex items-center gap-2 px-4 py-2.5 border-b border-slate-800 bg-[#11161d] shrink-0 flex-wrap">
+        <div className="flex items-center gap-2 px-4 py-2.5 border-b border-slate-800 bg-[var(--surface)] shrink-0 flex-wrap">
           <IconHistory size={14} className="text-slate-500" />
           <div className="flex rounded-md border border-slate-700 overflow-hidden">
             <button
@@ -173,7 +173,7 @@ export default function HistoryPanel({
         </div>
 
         {branchTips.length > 0 && (
-          <div className="flex items-center gap-2 flex-wrap px-4 py-2 border-b border-slate-800 bg-[#0f141b] shrink-0">
+          <div className="flex items-center gap-2 flex-wrap px-4 py-2 border-b border-slate-800 bg-[var(--bg)] shrink-0">
             <IconBranch size={12} className="text-slate-500 shrink-0" />
             {branchTips.map((tip) => (
               <span
@@ -248,7 +248,7 @@ export default function HistoryPanel({
                             cx={x}
                             cy={y}
                             r={6}
-                            fill="#0d1117"
+                            fill="var(--bg)"
                             stroke={color}
                             strokeWidth={2.5}
                             opacity={opacity}
@@ -261,7 +261,7 @@ export default function HistoryPanel({
                           cy={y}
                           r={5}
                           fill={color}
-                          stroke="#0d1117"
+                          stroke="var(--bg)"
                           strokeWidth={2}
                           opacity={commit.isOnHead ? opacity : opacity * 0.8}
                         />

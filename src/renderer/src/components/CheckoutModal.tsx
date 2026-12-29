@@ -57,7 +57,7 @@ export default function CheckoutModal({
       <Modal.Body>
         {analysis && (
           <div className="space-y-4">
-            <div className="rounded-lg border border-slate-700/60 bg-[#161d26] px-3 py-2.5 text-xs flex flex-wrap items-center gap-2">
+            <div className="rounded-lg border border-slate-700/60 bg-[var(--surface-2)] px-3 py-2.5 text-xs flex flex-wrap items-center gap-2">
               <span className="text-slate-400">{t('checkout.from')}</span>
               <span className="font-semibold text-slate-100">{analysis.currentBranch}</span>
               <span className="text-blue-400">→</span>
@@ -89,7 +89,7 @@ export default function CheckoutModal({
               <div className="text-xs font-semibold text-slate-300 mb-2">
                 {t('checkout.changedFiles', { count: files.length })}
               </div>
-              <div className="max-h-52 overflow-y-auto rounded-lg border border-slate-800 bg-[#0d1117]">
+              <div className="max-h-52 overflow-y-auto rounded-lg border border-slate-800 bg-[var(--bg)]">
                 {files.length === 0 ? (
                   <div className="px-3 py-4 text-[11px] text-slate-500 text-center">
                     {t('checkout.clean')}
@@ -161,7 +161,7 @@ export default function CheckoutModal({
                   className={`flex items-start gap-2.5 rounded-lg border px-3 py-2.5 cursor-pointer transition-colors ${
                     strategy === option.id
                       ? 'border-blue-500/60 bg-blue-500/10'
-                      : 'border-slate-800 bg-[#11161d] hover:border-slate-700'
+                      : 'border-slate-800 bg-[var(--surface)] hover:border-slate-700'
                   }`}
                 >
                   <input

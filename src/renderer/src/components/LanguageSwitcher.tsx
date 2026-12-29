@@ -14,7 +14,7 @@ export default function LanguageSwitcher(): JSX.Element {
       aria-label="Language"
     >
       {LOCALES.map((item) => (
-        <option key={item.id} value={item.id} className="bg-[#161c25] text-slate-200">
+        <option key={item.id} value={item.id} className="bg-[var(--surface-2)] text-slate-200">
           {item.label}
         </option>
       ))}

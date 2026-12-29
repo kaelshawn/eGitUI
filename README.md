@@ -27,6 +27,7 @@
   - 网络代理：自动检测 / 自定义 HTTP、HTTPS、SOCKS5 代理（含账号密码）/ 强制直连；对 Clone、Fetch、Pull、Push 与子模块拉取均生效，日志中自动隐藏代理密码
   - 冲突合并工具：选择 Beyond Compare、P4Merge、WinMerge、KDiff3、VS Code 或自定义工具，支持自动检测与参数模板
 - 多语言切换：顶栏语言选择器支持 **中文 / English / Español**，覆盖主页、仓库工具栏、Changes、Diff、History、Branches、Checkout、Clone、Settings、右键菜单与操作提示；选择后即时生效并持久化到 `localStorage`（`egitui.locale`）
+- 主题切换：顶栏提供 **亮色 / 暗色** 主题开关，基于 CSS 变量 + Tailwind 令牌映射 + RSuite `CustomProvider`，切换即时生效并持久化到 `localStorage`（`egitui.theme`），默认暗色
 
 ## 架构
 

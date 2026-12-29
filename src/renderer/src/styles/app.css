@@ -1,6 +1,8 @@
 @import 'rsuite/dist/rsuite.min.css';
 @import 'tailwindcss';
 
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
 :root {
   --bg: #0b0f14;
   --surface: #11161d;
@@ -21,11 +23,56 @@
   --amber: #e3b341;
   --amber-soft: rgba(227, 179, 65, 0.14);
   --purple: #a371f7;
-}
-
-[data-theme='dark'] {
   --rs-bg-color: var(--surface);
   --rs-primary-500: var(--accent);
+}
+
+[data-theme='light'] {
+  --bg: #f6f8fb;
+  --surface: #ffffff;
+  --surface-2: #f1f5f9;
+  --surface-hover: #e8eef6;
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --text: #1e293b;
+  --text-muted: #475569;
+  --text-dim: #64748b;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-soft: rgba(37, 99, 235, 0.1);
+  --green: #16a34a;
+  --green-soft: rgba(22, 163, 74, 0.12);
+  --red: #dc2626;
+  --red-soft: rgba(220, 38, 38, 0.12);
+  --amber: #d97706;
+  --amber-soft: rgba(217, 119, 6, 0.12);
+  --purple: #7c3aed;
+  --rs-bg-color: var(--surface);
+  --rs-primary-500: var(--accent);
+
+  /* Invert Tailwind's slate palette so existing utilities follow the light theme */
+  --color-slate-100: #0f172a;
+  --color-slate-200: #1e293b;
+  --color-slate-300: #334155;
+  --color-slate-400: #475569;
+  --color-slate-500: #64748b;
+  --color-slate-600: #8293a8;
+  --color-slate-700: #cbd5e1;
+  --color-slate-800: #e2e8f0;
+  --color-slate-900: #f1f5f9;
+
+  /* Darken tinted status/accent text for light surfaces */
+  --color-blue-200: #1d4ed8;
+  --color-blue-300: #1d4ed8;
+  --color-blue-400: #2563eb;
+  --color-emerald-300: #15803d;
+  --color-emerald-400: #16a34a;
+  --color-amber-200: #b45309;
+  --color-amber-300: #b45309;
+  --color-amber-400: #d97706;
+  --color-red-300: #b91c1c;
+  --color-red-400: #dc2626;
+  --color-purple-300: #7c3aed;
 }
 
 * {
@@ -66,12 +113,12 @@ select {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #2a3543;
+  background: var(--border-strong);
   border: 2px solid var(--surface);
   border-radius: 6px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #3a485b;
+  background: var(--text-dim);
 }
 
 .mono {
@@ -83,8 +130,7 @@ select {
   display: flex;
   flex-direction: column;
   height: 100vh;
-  background: radial-gradient(ellipse at 12% -10%, rgba(91, 140, 255, 0.09), transparent 45%),
-    var(--bg);
+  background: radial-gradient(ellipse at 12% -10%, var(--accent-soft), transparent 45%), var(--bg);
 }
 
 .app-topbar {
@@ -94,7 +140,7 @@ select {
   height: 52px;
   padding: 0 18px;
   border-bottom: 1px solid var(--border);
-  background: rgba(17, 22, 29, 0.85);
+  background: color-mix(in srgb, var(--surface) 85%, transparent);
   backdrop-filter: blur(12px);
   flex-shrink: 0;
 }
@@ -125,9 +171,9 @@ select {
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.04em;
-  color: #8fb4ff;
+  color: var(--accent);
   background: var(--accent-soft);
-  border: 1px solid rgba(91, 140, 255, 0.22);
+  border: 1px solid var(--accent-soft);
 }
 
 /* RSuite tweaks for dark theme */
@@ -151,6 +197,7 @@ select {
   border-radius: 7px !important;
 }
 
+.rs-modal-dialog,
 .rs-modal-content {
   background: var(--surface) !important;
   border: 1px solid var(--border-strong) !important;
@@ -190,7 +237,7 @@ select {
   font-size: 30px;
   font-weight: 700;
   letter-spacing: -0.03em;
-  background: linear-gradient(90deg, #f0f6fc, #9ec0ff);
+  background: linear-gradient(90deg, var(--text), var(--accent));
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
 }
@@ -217,7 +264,7 @@ select {
 }
 
 .action-card:hover {
-  border-color: rgba(91, 140, 255, 0.55);
+  border-color: var(--accent);
   background: var(--surface-2);
   transform: translateY(-2px);
 }
@@ -312,7 +359,7 @@ select {
 
 .tree-row.active {
   background: var(--accent-soft);
-  color: #a8c6ff;
+  color: var(--accent);
   font-weight: 600;
 }
 
@@ -466,8 +513,8 @@ select {
 
 .diff-hunk-header {
   padding: 4px 14px;
-  background: rgba(91, 140, 255, 0.08);
-  color: #8fb4ff;
+  background: var(--accent-soft);
+  color: var(--accent);
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
   white-space: pre;
@@ -503,25 +550,25 @@ select {
 }
 
 .diff-line.add {
-  background: rgba(63, 185, 80, 0.1);
+  background: var(--green-soft);
 }
 .diff-line.add .content,
-.diff-line.add .marker { color: #7ee787; }
+.diff-line.add .marker { color: var(--green); }
 
 .diff-line.del {
-  background: rgba(248, 81, 73, 0.1);
+  background: var(--red-soft);
 }
 .diff-line.del .content,
-.diff-line.del .marker { color: #ffa198; }
+.diff-line.del .marker { color: var(--red); }
 
-.diff-line.context .content { color: #aab7c4; }
+.diff-line.context .content { color: var(--text-muted); }
 
 /* Commit graph history */
 .graph-commit-row {
   display: flex;
   align-items: center;
   cursor: pointer;
-  border-bottom: 1px solid rgba(34, 44, 56, 0.45);
+  border-bottom: 1px solid var(--border);
   transition: background 0.12s ease;
 }
 
@@ -574,7 +621,7 @@ select {
   padding: 11px 14px;
   border-radius: 10px;
   border: 1px solid var(--border-strong);
-  background: #1a2230;
+  background: var(--surface-2);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
   display: flex;
   align-items: center;

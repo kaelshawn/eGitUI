@@ -30,7 +30,7 @@ export default function DiffViewer({ files, commitOid }: Props): JSX.Element {
   return (
     <div className="flex flex-col flex-1 min-h-0">
       {!files && (
-        <div className="flex items-center gap-2 px-4 py-2.5 border-b border-slate-800 bg-[#11161d] shrink-0">
+        <div className="flex items-center gap-2 px-4 py-2.5 border-b border-slate-800 bg-[var(--surface)] shrink-0">
           <IconDiff size={14} className="text-slate-500" />
           <div className="flex gap-1">
             {modes.map((m) => (
@@ -68,7 +68,7 @@ export default function DiffViewer({ files, commitOid }: Props): JSX.Element {
         </div>
       ) : (
         <div className="flex flex-1 min-h-0">
-          <div className="w-64 shrink-0 border-r border-slate-800 overflow-y-auto bg-[#11161d] py-2">
+          <div className="w-64 shrink-0 border-r border-slate-800 overflow-y-auto bg-[var(--surface)] py-2">
             {diffFiles.map((file) => (
               <div
                 key={file.path}
@@ -93,7 +93,7 @@ export default function DiffViewer({ files, commitOid }: Props): JSX.Element {
           <div className="flex-1 overflow-auto diff-container">
             {activeFile && (
               <>
-                <div className="sticky top-0 z-10 px-4 py-2 bg-[#161d26] border-b border-slate-800 flex items-center gap-2 text-xs">
+                <div className="sticky top-0 z-10 px-4 py-2 bg-[var(--surface-2)] border-b border-slate-800 flex items-center gap-2 text-xs">
                   <span className={`status-chip ${activeFile.status}`} title={activeFile.status}>
                     {activeFile.status[0]?.toUpperCase()}
                   </span>

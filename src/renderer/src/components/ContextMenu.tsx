@@ -28,7 +28,7 @@ export default function ContextMenu({
   const top = Math.max(4, Math.min(state.y, window.innerHeight - height - 4))
   return (
     <div
-      className="context-menu fixed z-[9999] rounded-lg border border-slate-700 bg-[#161c25] shadow-2xl py-1"
+      className="context-menu fixed z-[9999] rounded-lg border border-slate-700 bg-[var(--surface-2)] shadow-2xl py-1"
       style={{ left, top, minWidth: width }}
       onMouseDown={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}
