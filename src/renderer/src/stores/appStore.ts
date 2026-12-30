@@ -215,7 +215,11 @@ export const useAppStore = create<AppState>((set, get) => {
         .replace(/EGITUI_HTTP_40[13]\s*/g, '')
         .replace(/:\s*:/g, ':')
         .trim()
-      set({ lastError: detail || message })
+      const hint =
+        detail.includes("without 'workflow' scope") || detail.includes('workflow')
+          ? `\n${t('notify.pushWorkflowScope')}`
+          : ''
+      set({ lastError: (detail || message) + hint })
       if (message.includes('EGITUI_AUTH_FAILED')) {
         const forbidden = message.includes('EGITUI_HTTP_403')
         set({ authRequired: true, authErrorKind: forbidden ? 'forbidden' : 'unauthorized' })

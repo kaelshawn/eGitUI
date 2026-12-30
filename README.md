@@ -10,7 +10,7 @@
 - 打开本地仓库、初始化新仓库（普通 / bare）
 - 工作区状态查看、暂存 / 取消暂存 / 丢弃修改
 - 提交（自动读取 git config，支持自定义作者）
-- 推送（Push）、拉取（Fetch / Pull，支持 fast-forward 与自动合并）；libgit2 不调用系统 `git credential helper`，HTTPS 推送需要用户名与个人访问令牌（PAT），认证失败时自动弹出「远程仓库认证」窗口，凭据仅保存在当前会话内存中
+- 推送（Push）、拉取（Fetch / Pull，支持 fast-forward 与自动合并）；libgit2 不调用系统 `git credential helper`，HTTPS 推送需要用户名与个人访问令牌（PAT），认证失败时自动弹出「远程仓库认证」窗口并显示完整错误详情，凭据仅保存在当前会话内存中。GitHub 若使用细粒度 PAT（`github_pat_...`）遇到 Git 操作 401（即使 REST API 可用），请改用带 `repo` 范围的经典 PAT 或 SSH 密钥；推送包含 `.github/workflows/` 的改动时，经典 PAT 还需额外勾选 `workflow` 权限。远端拒绝推送时会显示 `Push rejected` 及 Git 服务端返回的详细原因，不会误报成功；Windows vcpkg 构建的 libgit2 未启用 SSH，当前仅支持 HTTPS 远端
 - 文件差异对比（工作区 / 暂存区 / 提交，逐行 hunk 展示）
 - 分支管理（本地与远程分支列表、创建、切换、删除、添加远端）
 - 分支迁出与合并工作流：

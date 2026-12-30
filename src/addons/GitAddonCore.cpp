@@ -1321,6 +1321,7 @@ namespace GitAddonAPI
         int stageIndex = 0;
         int stageCount = 0;
         std::string pushRejection;
+        std::string pushRemoteMessage;
         ProxyConfig proxy;
         ProgressReporter progress;
     };
@@ -1358,9 +1359,17 @@ namespace GitAddonAPI
             return FailCredentials("EGITUI_AUTH_FAILED: Missing remote context");
         }
         if (++ctx->credAttempts > 3) {
+            bool githubFineGrained =
+                url && std::string(url).find("github.com") != std::string::npos &&
+                ctx->password.rfind("github_pat_", 0) == 0;
             return FailCredentials(
-                "EGITUI_AUTH_FAILED: Authentication was rejected. For HTTPS remotes, provide a "
-                "username and Personal Access Token (PAT) in Remote Authentication.");
+                githubFineGrained
+                    ? "EGITUI_AUTH_FAILED: GitHub rejected this fine-grained PAT for Git "
+                      "operations (HTTP 401). Even if the REST API accepts it, Git push can "
+                      "require a classic PAT with the repo scope or an SSH key."
+                    : "EGITUI_AUTH_FAILED: Authentication was rejected. For HTTPS remotes, "
+                      "provide a username and Personal Access Token (PAT) in Remote "
+                      "Authentication.");
         }
 
         if (allowedTypes & GIT_CREDENTIAL_USERPASS_PLAINTEXT) {
@@ -1425,6 +1434,10 @@ namespace GitAddonAPI
                 text.pop_back();
             }
             if (!text.empty()) {
+                ctx->pushRemoteMessage += text + "\n";
+                if (ctx->pushRemoteMessage.size() > 1024) {
+                    ctx->pushRemoteMessage.erase(0, ctx->pushRemoteMessage.size() - 1024);
+                }
                 if (ctx->submoduleDepth > 0) {
                     ctx->progress(-1, -1, "Submodule remote: " + text);
                 } else {
@@ -1456,8 +1469,12 @@ namespace GitAddonAPI
     static int PushUpdateCallback(const char *refname, const char *status, void *payload)
     {
         auto *ctx = static_cast<RemoteContext *>(payload);
-        if (ctx && status) {
+        // libgit2 passes NULL/empty status for accepted refs and a message for rejections.
+        // Returning 0 here makes git_remote_push report success even when the remote
+        // refused the update, so abort on any rejection status.
+        if (ctx && status && *status && std::string(status) != "ok") {
             ctx->pushRejection = std::string(refname ? refname : "ref") + ": " + status;
+            return -1;
         }
         return 0;
     }
@@ -2119,10 +2136,15 @@ namespace GitAddonAPI
             SetupCallbacks(opts.callbacks, ctx);
             ApplyProxy(opts.proxy_opts, proxy);
             int err = git_remote_push(remote, &spec.array, &opts);
-            if (err < 0) {
-                throw std::runtime_error(ctx.pushRejection.empty()
-                                             ? NetworkError("Push failed", ctx)
-                                             : ("Push rejected: " + ctx.pushRejection));
+            if (err < 0 || !ctx.pushRejection.empty()) {
+                if (ctx.pushRejection.empty()) {
+                    throw std::runtime_error(NetworkError("Push failed", ctx));
+                }
+                std::string rejection = "Push rejected: " + ctx.pushRejection;
+                if (!ctx.pushRemoteMessage.empty()) {
+                    rejection += "\nRemote: " + ctx.pushRemoteMessage;
+                }
+                throw std::runtime_error(rejection);
             }
             git_remote_free(remote);
             if (!branchName.empty()) {
