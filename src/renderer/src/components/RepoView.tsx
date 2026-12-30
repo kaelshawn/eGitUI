@@ -11,6 +11,7 @@ import DiffViewer from './DiffViewer'
 import HistoryPanel from './HistoryPanel'
 import BranchesPanel from './BranchesPanel'
 import CheckoutModal from './CheckoutModal'
+import RemoteAuthModal from './RemoteAuthModal'
 import ContextMenu from './ContextMenu'
 import type { ContextMenuItem } from './ContextMenu'
 import { useContextMenu } from '../lib/useContextMenu'
@@ -60,6 +61,10 @@ export default function RepoView(): JSX.Element | null {
   const addRemote = useAppStore((s) => s.addRemote)
   const notify = useAppStore((s) => s.notify)
   const openSettings = useAppStore((s) => s.openSettings)
+  const authRequired = useAppStore((s) => s.authRequired)
+  const remoteCredentials = useAppStore((s) => s.remoteCredentials)
+  const setRemoteCredentials = useAppStore((s) => s.setRemoteCredentials)
+  const dismissAuthRequired = useAppStore((s) => s.dismissAuthRequired)
 
   const [branchModal, setBranchModal] = useState(false)
   const [newBranch, setNewBranch] = useState('')
@@ -78,6 +83,7 @@ export default function RepoView(): JSX.Element | null {
   const [createFromCheckout, setCreateFromCheckout] = useState(true)
   const [resetTarget, setResetTarget] = useState<string | null>(null)
   const [resetMode, setResetMode] = useState<'soft' | 'mixed' | 'hard'>('mixed')
+  const [authRetry, setAuthRetry] = useState<'fetch' | 'pull' | 'push'>('push')
   const { menu, open: openMenu, close: closeMenu } = useContextMenu()
   const t = useT()
 
@@ -255,14 +261,20 @@ export default function RepoView(): JSX.Element | null {
         <div className="ml-auto flex items-center gap-2 shrink-0">
           <button
             className="toolbar-btn"
-            onClick={() => void fetch()}
+            onClick={() => {
+              setAuthRetry('fetch')
+              void fetch()
+            }}
             disabled={isBusy || !hasRemote}
           >
             <IconFetch size={14} /> {t('repo.fetch')}
           </button>
           <button
             className="toolbar-btn"
-            onClick={() => void pull()}
+            onClick={() => {
+              setAuthRetry('pull')
+              void pull()
+            }}
             disabled={isBusy || !hasRemote}
           >
             <IconPull size={14} /> {t('repo.pull')}
@@ -274,7 +286,10 @@ export default function RepoView(): JSX.Element | null {
           </button>
           <button
             className="toolbar-btn primary"
-            onClick={() => void push()}
+            onClick={() => {
+              setAuthRetry('push')
+              void push()
+            }}
             disabled={isBusy || !hasRemote}
           >
             <IconPush size={14} /> {t('repo.push')}
@@ -727,6 +742,22 @@ export default function RepoView(): JSX.Element | null {
         }}
         onConfirm={(strategy, autoApply) => void confirmCheckout(strategy, autoApply)}
       />
+
+      {authRequired && (
+        <RemoteAuthModal
+          open
+          busy={isBusy}
+          initialUsername={remoteCredentials?.username || ''}
+          initialPassword={remoteCredentials?.password || ''}
+          onClose={dismissAuthRequired}
+          onSubmit={(credentials) => {
+            setRemoteCredentials(credentials)
+            if (authRetry === 'fetch') void fetch()
+            else if (authRetry === 'pull') void pull()
+            else void push()
+          }}
+        />
+      )}
 
     </div>
   )

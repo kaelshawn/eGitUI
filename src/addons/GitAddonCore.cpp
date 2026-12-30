@@ -1,4 +1,5 @@
 #include "GitAddonAPI.h"
+#include <git2/sys/errors.h>
 
 #include <algorithm>
 #include <chrono>
@@ -127,7 +128,10 @@ namespace GitAddonAPI
     std::string LastGitError(const char *context)
     {
         const git_error *e = git_error_last();
-        std::string message = e && e->message ? e->message : "unknown libgit2 error";
+        std::string message =
+            (e && e->message && *e->message && std::string(e->message) != "no error")
+                ? e->message
+                : "no detailed error reported by libgit2";
         return std::string(context) + ": " + message;
     }
 
@@ -1321,36 +1325,51 @@ namespace GitAddonAPI
         ProgressReporter progress;
     };
 
+    static int FailCredentials(const char *reason)
+    {
+        git_error_set_str(GIT_ERROR_NET, reason);
+        return GIT_EUSER;
+    }
+
     static int CredentialCallback(git_credential **out, const char *url,
                                   const char *usernameFromUrl, unsigned int allowedTypes,
                                   void *payload)
     {
         auto *ctx = static_cast<RemoteContext *>(payload);
-        if (!ctx) return GIT_EUSER;
-        if (++ctx->credAttempts > 3) return GIT_EUSER;
+        if (!ctx) {
+            return FailCredentials("EGITUI_AUTH_FAILED: Missing remote context");
+        }
+        if (++ctx->credAttempts > 3) {
+            return FailCredentials(
+                "EGITUI_AUTH_FAILED: Authentication was rejected. For HTTPS remotes, provide a "
+                "username and Personal Access Token (PAT) in Remote Authentication.");
+        }
 
-        if ((allowedTypes & GIT_CREDENTIAL_USERPASS_PLAINTEXT) &&
-            !ctx->username.empty() && !ctx->password.empty()) {
-            std::string user = ctx->username;
-            return git_credential_userpass_plaintext_new(out, user.c_str(), ctx->password.c_str());
+        if (allowedTypes & GIT_CREDENTIAL_USERPASS_PLAINTEXT) {
+            if (!ctx->username.empty() && !ctx->password.empty()) {
+                std::string user = ctx->username;
+                return git_credential_userpass_plaintext_new(out, user.c_str(),
+                                                             ctx->password.c_str());
+            }
+            // libgit2 does not invoke git credential helpers; ask the UI for a PAT.
+            return FailCredentials(
+                "EGITUI_AUTH_FAILED: Authentication required. Provide a username and Personal "
+                "Access Token (PAT) in Remote Authentication.");
         }
         if (allowedTypes & GIT_CREDENTIAL_DEFAULT) {
-            return git_credential_default_new(out);
-        }
-        if (allowedTypes & GIT_CREDENTIAL_USERPASS_PLAINTEXT) {
-            if (usernameFromUrl && ctx->password.empty()) {
-                // Let libgit2's credential helper (or OS manager) supply the password.
-                return git_credential_default_new(out);
-            }
+            int err = git_credential_default_new(out);
+            if (err == 0) return 0;
         }
         if (allowedTypes & GIT_CREDENTIAL_SSH_KEY ||
             allowedTypes & GIT_CREDENTIAL_SSH_INTERACTIVE ||
             allowedTypes & GIT_CREDENTIAL_SSH_CUSTOM) {
             int err = git_credential_default_new(out);
             if (err == 0) return 0;
-            (void)url;
         }
-        return GIT_EUSER;
+        (void)url;
+        (void)usernameFromUrl;
+        return FailCredentials(
+            "EGITUI_AUTH_FAILED: No supported credential method available for this remote.");
     }
 
     static int TransferProgressCallback(const git_transfer_progress *stats, void *payload)

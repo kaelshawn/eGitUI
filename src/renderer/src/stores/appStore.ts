@@ -101,8 +101,12 @@ interface AppState {
   stashes: GitStash[]
   conflicts: GitConflicts
   highlightedBranch: string | null
+  remoteCredentials: { username: string; password: string } | null
+  authRequired: boolean
 
   bindProgress: () => void
+  setRemoteCredentials: (credentials: { username: string; password: string } | null) => void
+  dismissAuthRequired: () => void
   openSettings: (tab?: 'merge' | 'proxy') => void
   closeSettings: () => void
   setHighlightedBranch: (name: string | null) => void
@@ -201,14 +205,24 @@ export const useAppStore = create<AppState>((set, get) => {
       return data
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      get().notify(
-        'error',
-        message.startsWith('EGITUI_NETWORK_TIMEOUT') ? t('notify.networkTimeout') : message
-      )
+      if (message.includes('EGITUI_AUTH_FAILED')) {
+        set({ authRequired: true })
+        get().notify('error', t('notify.authRequired'))
+      } else {
+        get().notify(
+          'error',
+          message.startsWith('EGITUI_NETWORK_TIMEOUT') ? t('notify.networkTimeout') : message
+        )
+      }
       return null
     } finally {
       set({ busy: null, progress: null, activeOperationId: null })
     }
+  }
+
+  const authArgs = (): Record<string, string> => {
+    const credentials = get().remoteCredentials
+    return credentials ? { username: credentials.username, password: credentials.password } : {}
   }
 
   return {
@@ -239,6 +253,12 @@ export const useAppStore = create<AppState>((set, get) => {
     stashes: [],
     conflicts: { inMerge: false, files: [] },
     highlightedBranch: null,
+    remoteCredentials: null,
+    authRequired: false,
+
+    setRemoteCredentials: (credentials) =>
+      set({ remoteCredentials: credentials, authRequired: false }),
+    dismissAuthRequired: () => set({ authRequired: false }),
 
     bindProgress: () => {
       if (get().progressBound) return
@@ -596,9 +616,11 @@ export const useAppStore = create<AppState>((set, get) => {
       if (!repo) return false
       const result = await run('pushing branch', 'push', {
         repoId: repo.repoId,
-        branch
+        branch,
+        ...authArgs()
       })
       if (!result) return false
+      set({ authRequired: false })
       await get().refresh()
       get().notify('success', t('repo.notifyPushed', { name: branch }))
       return true
@@ -662,8 +684,9 @@ export const useAppStore = create<AppState>((set, get) => {
     fetch: async () => {
       const repo = get().repo
       if (!repo) return
-      const result = await run('fetching', 'fetch', { repoId: repo.repoId })
+      const result = await run('fetching', 'fetch', { repoId: repo.repoId, ...authArgs() })
       if (result) {
+        set({ authRequired: false })
         await get().refresh()
         get().notify('success', t('repo.notifyFetched'))
       }
@@ -672,8 +695,12 @@ export const useAppStore = create<AppState>((set, get) => {
     pull: async () => {
       const repo = get().repo
       if (!repo) return
-      const result = await run<{ status: string }>('pulling', 'pull', { repoId: repo.repoId })
+      const result = await run<{ status: string }>('pulling', 'pull', {
+        repoId: repo.repoId,
+        ...authArgs()
+      })
       if (result) {
+        set({ authRequired: false })
         await get().refresh()
         get().notify('success', t('repo.notifyPulled', { status: result.status }))
       }
@@ -682,8 +709,9 @@ export const useAppStore = create<AppState>((set, get) => {
     push: async () => {
       const repo = get().repo
       if (!repo) return
-      const result = await run('pushing', 'push', { repoId: repo.repoId })
+      const result = await run('pushing', 'push', { repoId: repo.repoId, ...authArgs() })
       if (result) {
+        set({ authRequired: false })
         await get().refresh()
         get().notify('success', t('repo.notifyPushedAll'))
       }
