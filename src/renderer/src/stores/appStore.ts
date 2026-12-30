@@ -90,6 +90,7 @@ interface AppState {
   commitMessage: string
   busy: string | null
   progress: ({ method: string } & GitProgress) | null
+  activeOperationId: number | null
   cloneLogs: CloneLogEntry[]
   toast: ToastMessage | null
   progressBound: boolean
@@ -194,15 +195,19 @@ export const useAppStore = create<AppState>((set, get) => {
     method: string,
     args: Record<string, unknown> = {}
   ): Promise<T | null> => {
-    set({ busy: busyLabel, progress: null })
+    set({ busy: busyLabel, progress: null, activeOperationId: null })
     try {
       const data = await git<T>(method, args)
       return data
     } catch (error) {
-      get().notify('error', error instanceof Error ? error.message : String(error))
+      const message = error instanceof Error ? error.message : String(error)
+      get().notify(
+        'error',
+        message.startsWith('EGITUI_NETWORK_TIMEOUT') ? t('notify.networkTimeout') : message
+      )
       return null
     } finally {
-      set({ busy: null, progress: null })
+      set({ busy: null, progress: null, activeOperationId: null })
     }
   }
 
@@ -223,6 +228,7 @@ export const useAppStore = create<AppState>((set, get) => {
     commitMessage: '',
     busy: null,
     progress: null,
+    activeOperationId: null,
     cloneLogs: [],
     toast: null,
     progressBound: false,
@@ -237,8 +243,24 @@ export const useAppStore = create<AppState>((set, get) => {
     bindProgress: () => {
       if (get().progressBound) return
       set({ progressBound: true })
-      window.api.onGitProgress(({ method, progress }) => {
+      window.api.onGitProgress(({ operationId, method, done, progress }) => {
+        if (done) {
+          if (operationId === undefined || get().activeOperationId === operationId) {
+            set({ progress: null, activeOperationId: null })
+          }
+          return
+        }
+        // Ignore events from a timed-out or already-settled operation.
+        if (!get().busy) return
+        if (
+          operationId !== undefined &&
+          get().activeOperationId !== null &&
+          get().activeOperationId !== operationId
+        ) {
+          return
+        }
         set({
+          activeOperationId: operationId ?? get().activeOperationId,
           progress: {
             method,
             percent: progress.percent,

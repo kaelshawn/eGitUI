@@ -25,6 +25,17 @@ import {
 
 const logger = Logger.scope('main')
 
+// Async libgit2 network calls have no built-in cancellation. Guard them with a
+// stall timeout (reset on every progress event) and a hard upper bound so the
+// renderer never stays stuck on "in progress" after a network failure.
+const NETWORK_STALL_TIMEOUT_MS = Number(process.env['EGITUI_NETWORK_STALL_MS'] || 60_000)
+const NETWORK_MAX_DURATION_MS = Number(process.env['EGITUI_NETWORK_MAX_MS'] || 30 * 60_000)
+const CLONE_STALL_TIMEOUT_MS = Number(process.env['EGITUI_CLONE_STALL_MS'] || 180_000)
+const CLONE_MAX_DURATION_MS = Number(process.env['EGITUI_CLONE_MAX_MS'] || 6 * 60 * 60_000)
+const TIMEOUT_TAG = 'EGITUI_NETWORK_TIMEOUT'
+
+let progressSeq = 0
+
 const syncAllowlist = new Set<string>(SYNC_METHODS)
 const asyncAllowlist = new Set<string>(ASYNC_METHODS)
 const isAsyncMethod = (method: string): method is AsyncMethod => asyncAllowlist.has(method)
@@ -142,14 +153,49 @@ app.whenReady().then(() => {
       const { method, args = {} } = payload || {}
       try {
         if (isAsyncMethod(method)) {
+          const operationId = ++progressSeq
+          const isClone = method === 'clone'
+          const stallMs = isClone ? CLONE_STALL_TIMEOUT_MS : NETWORK_STALL_TIMEOUT_MS
+          const maxMs = isClone ? CLONE_MAX_DURATION_MS : NETWORK_MAX_DURATION_MS
           const startedAt = Date.now()
           let lastEventAt = startedAt
           let lastProgress = { percent: 0, total: 0, received: 0, message: '' }
-          const sendProgress = (progress: typeof lastProgress): void => {
+          let finished = false
+          let stallTimer: ReturnType<typeof setTimeout> | undefined
+          let rejectGuard: ((error: Error) => void) | undefined
+          const guard = new Promise<never>((_, reject) => {
+            rejectGuard = reject
+          })
+          const timeoutError = (reason: string): Error =>
+            new Error(
+              `${TIMEOUT_TAG}: ${reason}. Check your network or proxy in Git Settings, then try again.`
+            )
+
+          const sendProgress = (progress: typeof lastProgress, done = false): void => {
+            if (finished && !done) return
             if (!event.sender.isDestroyed()) {
-              event.sender.send('git:progress', { method, progress })
+              event.sender.send('git:progress', { operationId, method, progress, done })
             }
           }
+          const armStallTimer = (): void => {
+            if (stallTimer) clearTimeout(stallTimer)
+            stallTimer = setTimeout(() => {
+              const elapsed = Math.round((Date.now() - startedAt) / 1000)
+              rejectGuard?.(
+                timeoutError(`No progress for ${Math.round(stallMs / 1000)}s (elapsed ${elapsed}s)`)
+              )
+            }, stallMs)
+          }
+          armStallTimer()
+          const maxTimer = setTimeout(() => {
+            const elapsed = Math.round((Date.now() - startedAt) / 1000)
+            rejectGuard?.(
+              timeoutError(
+                `Operation exceeded ${Math.round(maxMs / 60_000)} minutes (elapsed ${elapsed}s)`
+              )
+            )
+          }, maxMs)
+
           const heartbeat = setInterval(() => {
             const elapsed = Math.floor((Date.now() - startedAt) / 1000)
             if (Date.now() - lastEventAt >= 5000) {
@@ -161,15 +207,24 @@ app.whenReady().then(() => {
               })
             }
           }, 5000)
+          sendProgress({ percent: 0, total: 0, received: 0, message: 'Connecting...' })
           try {
-            const data = await callAsync(method, args, (progress) => {
-              lastEventAt = Date.now()
-              lastProgress = progress
-              sendProgress(progress)
-            })
+            const data = await Promise.race([
+              callAsync(method, args, (progress) => {
+                lastEventAt = Date.now()
+                lastProgress = progress
+                armStallTimer()
+                sendProgress(progress)
+              }),
+              guard
+            ])
             return { ok: true, data }
           } finally {
+            finished = true
             clearInterval(heartbeat)
+            if (stallTimer) clearTimeout(stallTimer)
+            if (maxTimer) clearTimeout(maxTimer)
+            sendProgress(lastProgress, true)
           }
         }
         if (isSyncMethod(method)) {

@@ -47,7 +47,9 @@ C++ Addon (src/addons/GitAddonAPI.cpp + GitAddonCore.cpp)
 .git repository
 ```
 
-异步网络操作（clone / fetch / pull / push）使用 `Napi::AsyncWorker` 在 libuv 线程池执行，并通过 `Napi::ThreadSafeFunction` 将进度回调发回界面。
+异步网络操作（clone / fetch / pull / push）使用 `Napi::AsyncWorker` 在 libuv 线程池执行，并通过 `Napi::ThreadSafeFunction` 将进度回调发回界面。主进程对异步操作设有「无进展超时」与「最长运行时间」保护（默认 fetch/pull/push 无进展 60 秒、上限 30 分钟；clone 无进展 180 秒、上限 6 小时），超时会自动中止界面等待并提示检查网络/代理，可通过环境变量 `EGITUI_NETWORK_STALL_MS`、`EGITUI_NETWORK_MAX_MS`、`EGITUI_CLONE_STALL_MS`、`EGITUI_CLONE_MAX_MS` 调整。
+
+> Windows 中文系统的终端默认使用 GBK 代码页，会把 UTF-8 的日志显示成乱码。`npm run dev` / `npm run start` 已自动执行 `chcp 65001`；若在 PowerShell 中直接运行，可执行 `[Console]::OutputEncoding = [Text.Encoding]::UTF8`。`electron-log` 写入的 `main.log` 始终是 UTF-8。
 
 ## 构建与运行
 

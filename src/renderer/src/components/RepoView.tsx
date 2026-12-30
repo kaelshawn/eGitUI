@@ -293,10 +293,16 @@ export default function RepoView(): JSX.Element | null {
         </div>
       </div>
 
-      {progress && (
-        <div className="px-4 py-1 bg-blue-500/10 border-b border-blue-500/20 text-[11px] text-blue-300 flex items-center gap-3">
-          <span>{t('repo.inProgress', { method: progress.method })}</span>
-          <div className="flex-1 h-1.5 rounded-full bg-slate-700 overflow-hidden max-w-xs">
+      {isBusy && progress && (
+        <div
+          className="px-4 py-1 bg-blue-500/10 border-b border-blue-500/20 text-[11px] text-blue-300 flex items-center gap-3"
+          title={progress.message || undefined}
+        >
+          <span className="shrink-0">{t('repo.inProgress', { method: progress.method })}</span>
+          {progress.message && (
+            <span className="text-[10px] text-blue-200/70 truncate max-w-md">{progress.message}</span>
+          )}
+          <div className="flex-1 h-1.5 rounded-full bg-slate-700 overflow-hidden max-w-xs ml-auto">
             <div
               className="h-full bg-blue-400 transition-all duration-150"
               style={{ width: `${Math.max(progress.percent, 5)}%` }}

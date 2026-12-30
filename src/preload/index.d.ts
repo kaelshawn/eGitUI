@@ -251,7 +251,9 @@ declare global {
       }>
       onGitProgress: (
         callback: (payload: {
+          operationId?: number
           method: string
+          done?: boolean
           progress: { percent: number; total: number; received: number; message: string }
         }) => void
       ) => () => void
