@@ -1,5 +1,5 @@
-appId: com.electron-gitextensions.app
-productName: gitextensions-electron-app
+appId: com.electron-gitui.app
+productName: gitui-electron-app
 directories:
   buildResources: build
 files:
@@ -9,10 +9,16 @@ files:
   - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
   - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
+  - '!addons/**'
+  - '!vcpkg_installed/**'
+  - '!vcpkg.json'
+  - '!vcpkg-configuration.json'
+  - '!CMakeLists.txt'
+  - '!CMakePresets.json'
 asarUnpack:
   - resources/**
 win:
-  executableName: gitextensions-electron-app
+  executableName: gitui-electron-app
 nsis:
   artifactName: ${name}-${version}-setup.${ext}
   shortcutName: ${productName}
@@ -35,6 +41,7 @@ linux:
     - deb
   maintainer: electronjs.org
   category: Utility
+  syncDesktopName: true
 appImage:
   artifactName: ${name}-${version}.${ext}
 npmRebuild: false

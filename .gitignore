@@ -10,3 +10,8 @@ skills-lock.json
 addons/*
 resources/addons/*
 vcpkg_installed
+dist-linux
+dist-mac
+native
+docker/sdk
+.env

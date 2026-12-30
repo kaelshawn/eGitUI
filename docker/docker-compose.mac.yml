@@ -1,0 +1,78 @@
+# Windows 上构建 macOS 安装包（dmg / zip，未签名）
+#
+# 需要网络代理时先在 PowerShell 设置环境变量（构建与运行阶段均生效）：
+#   $env:HTTP_PROXY="http://192.168.3.11:10808"; $env:HTTPS_PROXY="http://192.168.3.11:10808"
+#
+# 方式 A（推荐，产物来自 macOS / CI 的预编译 addon）：
+#   可手动触发 .github/workflows/build-darwin-addon.yml 下载 darwin-x64 / darwin-arm64
+#   的 git-helper.node（Electron 39.8.10 ABI），放到 native/darwin-x64/（或 darwin-arm64/），
+#   然后执行：docker compose -f docker/docker-compose.mac.yml up --build
+#
+# 方式 B（纯 Docker 交叉编译，需自行提供 Apple macOS SDK）：
+#   将 MacOSX11.3.sdk.tar.xz 放到 docker/sdk/，然后执行：
+#   MAC_BUILD_ADDON=1 docker compose -f docker/docker-compose.mac.yml up --build
+#
+# 切换 Apple Silicon：MAC_ARCH=arm64 docker compose -f docker/docker-compose.mac.yml up --build
+# 产物：dist-mac/*.dmg、dist-mac/*.zip。macOS 代码签名/公证必须在真实 macOS + Apple 证书上完成。
+name: egitui-mac
+
+services:
+  build-mac:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.mac
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-node:20-bookworm}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
+        HTTP_PROXY: ${HTTP_PROXY:-}
+        HTTPS_PROXY: ${HTTPS_PROXY:-}
+        ALL_PROXY: ${ALL_PROXY:-}
+        NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1,::1,.npmmirror.com,npmmirror.com}
+    image: egitui-builder-mac:local
+    container_name: egitui-build-mac
+    working_dir: /workspace
+    environment:
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      ALL_PROXY: ${ALL_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1,::1,.npmmirror.com,npmmirror.com}
+      http_proxy: ${http_proxy:-${HTTP_PROXY:-}}
+      https_proxy: ${https_proxy:-${HTTPS_PROXY:-}}
+      all_proxy: ${all_proxy:-${ALL_PROXY:-}}
+      no_proxy: ${no_proxy:-${NO_PROXY:-localhost,127.0.0.1,::1,.npmmirror.com,npmmirror.com}}
+      MAC_ARCH: ${MAC_ARCH:-x64}
+      MAC_TARGETS: ${MAC_TARGETS:-dmg,zip}
+      MAC_BUILD_ADDON: ${MAC_BUILD_ADDON:-0}
+      OUTPUT_DIR: ${OUTPUT_DIR:-dist-mac}
+      MAC_SDK_VERSION: ${MAC_SDK_VERSION:-11.3}
+      ELECTRON_VERSION: ${ELECTRON_VERSION:-39.8.10}
+      OSXCROSS_ROOT: /opt/osxcross
+      CONAN_HOME: /root/.conan2
+      PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
+      ELECTRON_CACHE: /root/.cache/electron
+      ELECTRON_BUILDER_CACHE: /root/.cache/electron-builder
+      ELECTRON_MIRROR: ${ELECTRON_MIRROR:-https://npmmirror.com/mirrors/electron/}
+      CMAKE_JS_ELECTRON_MIRROR: ${CMAKE_JS_ELECTRON_MIRROR:-https://artifacts.electronjs.org/headers/dist}
+      npm_config_registry: ${NPM_REGISTRY:-https://registry.npmmirror.com}
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    volumes:
+      - ..:/workspace
+      # 按架构选择预编译/交叉编译产物的存放目录，不覆盖 Windows 的 resources/addons
+      - ../native/darwin-${MAC_ARCH:-x64}:/workspace/resources/addons
+      # 放置 MacOSX<version>.sdk.tar.xz（Apple SDK 不随仓库分发）
+      - ../docker/sdk:/opt/sdk:ro
+      - egitui_mac_node_modules:/workspace/node_modules
+      - egitui_mac_addons_build:/workspace/addons
+      - egitui_mac_osxcross:/opt/osxcross
+      - egitui_conan_cache:/root/.conan2
+      - egitui_electron_cache:/root/.cache/electron
+      - egitui_electron_builder_cache:/root/.cache/electron-builder
+    command: ["bash", "docker/scripts/build-mac.sh"]
+
+volumes:
+  egitui_mac_node_modules:
+  egitui_mac_addons_build:
+  egitui_mac_osxcross:
+  egitui_conan_cache:
+  egitui_electron_cache:
+  egitui_electron_builder_cache:

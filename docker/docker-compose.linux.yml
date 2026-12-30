@@ -1,0 +1,63 @@
+# Windows 上构建 Linux 安装包（AppImage / deb / snap）
+# 用法（在项目根目录执行）：
+#   docker compose -f docker/docker-compose.linux.yml up --build
+# 需要网络代理时先在 PowerShell 设置环境变量（构建与运行阶段均生效）：
+#   $env:HTTP_PROXY="http://192.168.3.11:10808"; $env:HTTPS_PROXY="http://192.168.3.11:10808"
+#   docker compose -f docker/docker-compose.linux.yml up --build
+# 产物：dist-linux/*.AppImage、dist-linux/*.deb；可选 LINUX_TARGETS=AppImage,deb,snap
+name: egitui-linux
+
+services:
+  build-linux:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.linux
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-node:20-bookworm}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
+        HTTP_PROXY: ${HTTP_PROXY:-}
+        HTTPS_PROXY: ${HTTPS_PROXY:-}
+        ALL_PROXY: ${ALL_PROXY:-}
+        NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1,::1,.npmmirror.com,npmmirror.com}
+    image: egitui-builder-linux:local
+    container_name: egitui-build-linux
+    working_dir: /workspace
+    environment:
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      ALL_PROXY: ${ALL_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1,::1,.npmmirror.com,npmmirror.com}
+      http_proxy: ${http_proxy:-${HTTP_PROXY:-}}
+      https_proxy: ${https_proxy:-${HTTPS_PROXY:-}}
+      all_proxy: ${all_proxy:-${ALL_PROXY:-}}
+      no_proxy: ${no_proxy:-${NO_PROXY:-localhost,127.0.0.1,::1,.npmmirror.com,npmmirror.com}}
+      LINUX_ARCH: ${LINUX_ARCH:-x64}
+      LINUX_TARGETS: ${LINUX_TARGETS:-AppImage,deb}
+      OUTPUT_DIR: ${OUTPUT_DIR:-dist-linux}
+      ELECTRON_VERSION: ${ELECTRON_VERSION:-39.8.10}
+      CONAN_HOME: /root/.conan2
+      PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
+      ELECTRON_CACHE: /root/.cache/electron
+      ELECTRON_BUILDER_CACHE: /root/.cache/electron-builder
+      ELECTRON_MIRROR: ${ELECTRON_MIRROR:-https://npmmirror.com/mirrors/electron/}
+      CMAKE_JS_ELECTRON_MIRROR: ${CMAKE_JS_ELECTRON_MIRROR:-https://artifacts.electronjs.org/headers/dist}
+      npm_config_registry: ${NPM_REGISTRY:-https://registry.npmmirror.com}
+    volumes:
+      # 项目根目录（Windows 挂载到 Linux 容器）
+      - ..:/workspace
+      # 覆盖 resources/addons，避免破坏 Windows 本地的 git-helper.node / *.dll
+      - ../native/linux:/workspace/resources/addons
+      # 依赖与构建缓存使用具名卷，避免 Windows 文件系统性能与权限问题
+      - egitui_linux_node_modules:/workspace/node_modules
+      - egitui_linux_addons_build:/workspace/addons
+      - egitui_conan_cache:/root/.conan2
+      - egitui_electron_cache:/root/.cache/electron
+      - egitui_electron_builder_cache:/root/.cache/electron-builder
+    command: ["bash", "docker/scripts/build-linux.sh"]
+
+volumes:
+  egitui_linux_node_modules:
+  egitui_linux_addons_build:
+  egitui_conan_cache:
+  egitui_electron_cache:
+  egitui_electron_builder_cache:

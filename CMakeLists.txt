@@ -32,6 +32,12 @@ if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Windows")
 endif()
 
 find_package(libgit2 CONFIG REQUIRED)
+# vcpkg exports libgit2::libgit2package; Conan exports libgit2::libgit2
+if(TARGET libgit2::libgit2package)
+  set(LIBGIT2_TARGET libgit2::libgit2package)
+else()
+  set(LIBGIT2_TARGET libgit2::libgit2)
+endif()
 
 # Essential include files to build a node addon,
 # you should add this line in every CMake.js based project.
@@ -50,7 +56,7 @@ set_target_properties(${PROJECT_NAME} PROPERTIES PREFIX "" SUFFIX ".node")
 
 # Essential library files to link to a node addon,
 # you should add this line in every CMake.js based project.
-target_link_libraries(${PROJECT_NAME} PRIVATE ${CMAKE_JS_LIB} libgit2::libgit2package)
+target_link_libraries(${PROJECT_NAME} PRIVATE ${CMAKE_JS_LIB} ${LIBGIT2_TARGET})
 
 # Include N-API wrappers
 execute_process(COMMAND node -p "require('node-addon-api').include"
@@ -61,7 +67,7 @@ string(REPLACE "\n" "" NODE_ADDON_API_DIR ${NODE_ADDON_API_DIR})
 string(REPLACE "\"" "" NODE_ADDON_API_DIR ${NODE_ADDON_API_DIR})
 target_include_directories(${PROJECT_NAME} PRIVATE ${NODE_ADDON_API_DIR})
 
-add_definitions(-DNAPI_VERSION=3)
+add_definitions(-DNAPI_VERSION=8)
 
 install(TARGETS ${PROJECT_NAME} 
 LIBRARY DESTINATION "${PROJECT_SOURCE_DIR}/resources/addons/lib"
@@ -69,9 +75,17 @@ ARCHIVE DESTINATION "${PROJECT_SOURCE_DIR}/resources/addons/lib"
 RUNTIME DESTINATION "${PROJECT_SOURCE_DIR}/resources/addons/bin"
 )
 
-add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-    "${PROJECT_SOURCE_DIR}/addons/bin/Release/"
-    "${PROJECT_SOURCE_DIR}/resources/addons/"
-)
+if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Windows")
+  add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_directory
+      "${PROJECT_SOURCE_DIR}/addons/bin/Release/"
+      "${PROJECT_SOURCE_DIR}/resources/addons/"
+  )
+else()
+  add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E make_directory "${PROJECT_SOURCE_DIR}/resources/addons/"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:${PROJECT_NAME}>"
+              "${PROJECT_SOURCE_DIR}/resources/addons/"
+  )
+endif()
 
