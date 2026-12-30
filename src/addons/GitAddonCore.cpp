@@ -1325,6 +1325,24 @@ namespace GitAddonAPI
         ProgressReporter progress;
     };
 
+    static std::string NetworkError(const char *context, const RemoteContext &ctx)
+    {
+        std::string message = LastGitError(context);
+        if (message.find("status code: 403") != std::string::npos) {
+            return std::string("EGITUI_AUTH_FAILED EGITUI_HTTP_403 ") + message +
+                   " (Access denied: check PAT scope/permissions, SSO authorization, and write "
+                   "access to this repository)";
+        }
+        if (message.find("status code: 401") != std::string::npos) {
+            return std::string("EGITUI_AUTH_FAILED EGITUI_HTTP_401 ") + message +
+                   " (Authentication rejected: check username and PAT)";
+        }
+        if (ctx.credAttempts > 0 && message.find("EGITUI_AUTH_FAILED") == std::string::npos) {
+            return std::string("EGITUI_AUTH_FAILED ") + message;
+        }
+        return message;
+    }
+
     static int FailCredentials(const char *reason)
     {
         git_error_set_str(GIT_ERROR_NET, reason);
@@ -1918,7 +1936,9 @@ namespace GitAddonAPI
             Check(git_fetch_options_init(&opts, GIT_FETCH_OPTIONS_VERSION), "fetch options init");
             SetupCallbacks(opts.callbacks, ctx);
             ApplyProxy(opts.proxy_opts, proxy);
-            Check(git_remote_fetch(remote, nullptr, &opts, "fetch"), "Fetch failed");
+            if (git_remote_fetch(remote, nullptr, &opts, "fetch") < 0) {
+                throw std::runtime_error(NetworkError("Fetch failed", ctx));
+            }
             std::string name = remoteName.empty() ? DefaultRemoteName(repo) : remoteName;
             git_remote_free(remote);
             git_repository_free(repo);
@@ -1965,7 +1985,9 @@ namespace GitAddonAPI
             Check(git_fetch_options_init(&fetchOpts, GIT_FETCH_OPTIONS_VERSION), "fetch options init");
             SetupCallbacks(fetchOpts.callbacks, ctx);
             ApplyProxy(fetchOpts.proxy_opts, proxy);
-            Check(git_remote_fetch(remote, nullptr, &fetchOpts, "pull: Fetching"), "Fetch failed");
+            if (git_remote_fetch(remote, nullptr, &fetchOpts, "pull: Fetching") < 0) {
+                throw std::runtime_error(NetworkError("Fetch failed", ctx));
+            }
 
             Check(git_repository_head(&headRef, repo), "No branch checked out");
             const char *headName = nullptr;
@@ -2099,7 +2121,7 @@ namespace GitAddonAPI
             int err = git_remote_push(remote, &spec.array, &opts);
             if (err < 0) {
                 throw std::runtime_error(ctx.pushRejection.empty()
-                                             ? LastGitError("Push failed")
+                                             ? NetworkError("Push failed", ctx)
                                              : ("Push rejected: " + ctx.pushRejection));
             }
             git_remote_free(remote);

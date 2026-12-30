@@ -2,6 +2,7 @@ import type { Locale } from './store'
 
 const zh = {
   'common.cancel': '取消',
+  'common.close': '关闭',
   'common.confirm': '确认',
   'common.create': '创建',
   'common.browse': '浏览',
@@ -321,6 +322,11 @@ const zh = {
   'notify.cloneFailed': '克隆失败',
   'notify.networkTimeout': '网络请求长时间无响应，已自动中止。请检查网络或代理设置后重试',
   'notify.authRequired': '远程认证失败，请在弹出的窗口中输入用户名与访问令牌',
+  'notify.authForbidden': '远端拒绝写入（HTTP 403），请检查访问令牌权限后重试',
+  'repo.authForbiddenHint':
+    'HTTP 403 表示身份已验证但无写入权限：经典 PAT 需勾选 repo 范围；细粒度 PAT 需选择该仓库并授予 Contents 读写权限；组织仓库还需为令牌授权 SSO。若使用代理，也请确认代理未拦截写入请求。',
+  'repo.authRejectedHint':
+    '认证被拒绝通常是令牌复制不完整、混入首尾空格或仍在使用旧凭据。建议用户名填 x-access-token，密码粘贴完整的 github_pat_... 令牌，并确认令牌未过期或被吊销。',
   'repo.authTitle': '远程仓库认证',
   'repo.authHint':
     'HTTPS 推送需要用户名与个人访问令牌（PAT，不是账号密码）。凭据仅保存在当前会话内存中，不会写入磁盘。GitHub PAT 需包含 repo 权限。',
@@ -352,6 +358,7 @@ export type MessageKey = keyof typeof zh
 
 const en: Record<MessageKey, string> = {
   'common.cancel': 'Cancel',
+  'common.close': 'Close',
   'common.confirm': 'Confirm',
   'common.create': 'Create',
   'common.browse': 'Browse',
@@ -671,6 +678,11 @@ const en: Record<MessageKey, string> = {
   'notify.cloneFailed': 'Clone failed',
   'notify.networkTimeout': 'Network request stalled and was stopped. Check your network or proxy settings, then try again.',
   'notify.authRequired': 'Remote authentication failed. Enter your username and access token in the dialog.',
+  'notify.authForbidden': 'Remote refused the write (HTTP 403). Check your access token permissions and try again.',
+  'repo.authForbiddenHint':
+    'HTTP 403 means authentication succeeded but write access is denied: classic PATs need the repo scope; fine-grained PATs need access to this repository with Contents: Read and Write; organization repos may also require SSO authorization. If using a proxy, verify it is not blocking write requests.',
+  'repo.authRejectedHint':
+    'Rejected credentials usually mean the token was copied incompletely, has leading/trailing spaces, or old credentials are still cached. Try x-access-token as username and paste the full github_pat_... token, ensuring it has not expired or been revoked.',
   'repo.authTitle': 'Remote Authentication',
   'repo.authHint':
     'HTTPS pushes require a username and a Personal Access Token (PAT), not your account password. Credentials are kept in memory for this session only. GitHub PATs need the repo scope.',
@@ -700,6 +712,7 @@ const en: Record<MessageKey, string> = {
 
 const es: Record<MessageKey, string> = {
   'common.cancel': 'Cancelar',
+  'common.close': 'Cerrar',
   'common.confirm': 'Confirmar',
   'common.create': 'Crear',
   'common.browse': 'Examinar',
@@ -1019,6 +1032,11 @@ const es: Record<MessageKey, string> = {
   'notify.cloneFailed': 'La clonación falló',
   'notify.networkTimeout': 'La solicitud de red se detuvo por falta de respuesta. Revise su red o configuración de proxy e inténtelo de nuevo.',
   'notify.authRequired': 'Falló la autenticación remota. Ingrese su usuario y token de acceso en el diálogo.',
+  'notify.authForbidden': 'El remoto rechazó la escritura (HTTP 403). Revise los permisos del token e inténtelo de nuevo.',
+  'repo.authForbiddenHint':
+    'HTTP 403 significa que la identidad se verificó pero no hay permiso de escritura: los PAT clásicos necesitan el ámbito repo; los PAT detallados necesitan acceso a este repositorio con Contents: Lectura y Escritura; los repositorios de organizaciones pueden requerir autorización SSO. Si usa un proxy, compruebe que no bloquee las escrituras.',
+  'repo.authRejectedHint':
+    'Un rechazo de credenciales suele deberse a un token copiado de forma incompleta, con espacios al inicio/final o a credenciales antiguas. Pruebe con x-access-token como usuario y pegue el token github_pat_... completo, verificando que no haya caducado ni sido revocado.',
   'repo.authTitle': 'Autenticación remota',
   'repo.authHint':
     'Los envíos por HTTPS requieren un usuario y un Token de Acceso Personal (PAT), no la contraseña de la cuenta. Las credenciales solo se guardan en memoria durante esta sesión. Los PAT de GitHub necesitan el ámbito repo.',

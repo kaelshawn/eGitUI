@@ -103,10 +103,13 @@ interface AppState {
   highlightedBranch: string | null
   remoteCredentials: { username: string; password: string } | null
   authRequired: boolean
+  authErrorKind: 'forbidden' | 'unauthorized' | null
+  lastError: string | null
 
   bindProgress: () => void
   setRemoteCredentials: (credentials: { username: string; password: string } | null) => void
   dismissAuthRequired: () => void
+  clearLastError: () => void
   openSettings: (tab?: 'merge' | 'proxy') => void
   closeSettings: () => void
   setHighlightedBranch: (name: string | null) => void
@@ -202,12 +205,21 @@ export const useAppStore = create<AppState>((set, get) => {
     set({ busy: busyLabel, progress: null, activeOperationId: null })
     try {
       const data = await git<T>(method, args)
+      set({ lastError: null })
       return data
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
+      const detail = message
+        .replace(/:\s*EGITUI_AUTH_FAILED:?\s*/g, ': ')
+        .replace(/EGITUI_AUTH_FAILED\s*/g, '')
+        .replace(/EGITUI_HTTP_40[13]\s*/g, '')
+        .replace(/:\s*:/g, ':')
+        .trim()
+      set({ lastError: detail || message })
       if (message.includes('EGITUI_AUTH_FAILED')) {
-        set({ authRequired: true })
-        get().notify('error', t('notify.authRequired'))
+        const forbidden = message.includes('EGITUI_HTTP_403')
+        set({ authRequired: true, authErrorKind: forbidden ? 'forbidden' : 'unauthorized' })
+        get().notify('error', t(forbidden ? 'notify.authForbidden' : 'notify.authRequired'))
       } else {
         get().notify(
           'error',
@@ -255,10 +267,18 @@ export const useAppStore = create<AppState>((set, get) => {
     highlightedBranch: null,
     remoteCredentials: null,
     authRequired: false,
+    authErrorKind: null,
+    lastError: null,
 
     setRemoteCredentials: (credentials) =>
-      set({ remoteCredentials: credentials, authRequired: false }),
-    dismissAuthRequired: () => set({ authRequired: false }),
+      set({
+        remoteCredentials: credentials,
+        authRequired: false,
+        authErrorKind: null,
+        lastError: null
+      }),
+    dismissAuthRequired: () => set({ authRequired: false, authErrorKind: null }),
+    clearLastError: () => set({ lastError: null }),
 
     bindProgress: () => {
       if (get().progressBound) return
@@ -620,7 +640,7 @@ export const useAppStore = create<AppState>((set, get) => {
         ...authArgs()
       })
       if (!result) return false
-      set({ authRequired: false })
+      set({ authRequired: false, authErrorKind: null })
       await get().refresh()
       get().notify('success', t('repo.notifyPushed', { name: branch }))
       return true
@@ -686,7 +706,7 @@ export const useAppStore = create<AppState>((set, get) => {
       if (!repo) return
       const result = await run('fetching', 'fetch', { repoId: repo.repoId, ...authArgs() })
       if (result) {
-        set({ authRequired: false })
+        set({ authRequired: false, authErrorKind: null })
         await get().refresh()
         get().notify('success', t('repo.notifyFetched'))
       }
@@ -700,7 +720,7 @@ export const useAppStore = create<AppState>((set, get) => {
         ...authArgs()
       })
       if (result) {
-        set({ authRequired: false })
+        set({ authRequired: false, authErrorKind: null })
         await get().refresh()
         get().notify('success', t('repo.notifyPulled', { status: result.status }))
       }
@@ -711,7 +731,7 @@ export const useAppStore = create<AppState>((set, get) => {
       if (!repo) return
       const result = await run('pushing', 'push', { repoId: repo.repoId, ...authArgs() })
       if (result) {
-        set({ authRequired: false })
+        set({ authRequired: false, authErrorKind: null })
         await get().refresh()
         get().notify('success', t('repo.notifyPushedAll'))
       }

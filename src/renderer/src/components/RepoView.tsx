@@ -62,6 +62,9 @@ export default function RepoView(): JSX.Element | null {
   const notify = useAppStore((s) => s.notify)
   const openSettings = useAppStore((s) => s.openSettings)
   const authRequired = useAppStore((s) => s.authRequired)
+  const authErrorKind = useAppStore((s) => s.authErrorKind)
+  const lastError = useAppStore((s) => s.lastError)
+  const clearLastError = useAppStore((s) => s.clearLastError)
   const remoteCredentials = useAppStore((s) => s.remoteCredentials)
   const setRemoteCredentials = useAppStore((s) => s.setRemoteCredentials)
   const dismissAuthRequired = useAppStore((s) => s.dismissAuthRequired)
@@ -324,6 +327,19 @@ export default function RepoView(): JSX.Element | null {
             />
           </div>
           <span>{progress.percent}%</span>
+        </div>
+      )}
+
+      {lastError && (
+        <div className="px-4 py-1.5 bg-red-500/10 border-b border-red-500/30 text-[11px] text-red-300 flex items-start gap-2">
+          <span className="flex-1 break-words mono">{lastError}</span>
+          <button
+            className="shrink-0 text-red-300/70 hover:text-red-200"
+            onClick={clearLastError}
+            title={t('common.close')}
+          >
+            ✕
+          </button>
         </div>
       )}
 
@@ -749,6 +765,8 @@ export default function RepoView(): JSX.Element | null {
           busy={isBusy}
           initialUsername={remoteCredentials?.username || ''}
           initialPassword={remoteCredentials?.password || ''}
+          errorKind={authErrorKind}
+          errorDetail={lastError}
           onClose={dismissAuthRequired}
           onSubmit={(credentials) => {
             setRemoteCredentials(credentials)
