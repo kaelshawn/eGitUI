@@ -15,6 +15,7 @@ export function createWindow(): BrowserWindow {
     minWidth: 960,
     minHeight: 620,
     show: false,
+    frame: false,
     autoHideMenuBar: true,
     title: 'eGitUI',
     backgroundColor: '#0d1117',
@@ -29,6 +30,14 @@ export function createWindow(): BrowserWindow {
   mainWindow.on('ready-to-show', () => {
     mainWindow?.show()
   })
+
+  const notifyMaximized = (): void => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('window:maximized-changed', mainWindow.isMaximized())
+    }
+  }
+  mainWindow.on('maximize', notifyMaximized)
+  mainWindow.on('unmaximize', notifyMaximized)
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
     void shell.openExternal(details.url)

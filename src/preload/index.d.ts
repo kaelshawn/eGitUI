@@ -249,6 +249,13 @@ declare global {
         data?: T
         error?: string
       }>
+      windowControls: {
+        minimize: () => Promise<void>
+        toggleMaximize: () => Promise<boolean>
+        close: () => Promise<void>
+        isMaximized: () => Promise<boolean>
+        onMaximizedChange: (callback: (maximized: boolean) => void) => () => void
+      }
       onGitProgress: (
         callback: (payload: {
           operationId?: number

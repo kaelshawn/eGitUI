@@ -7,6 +7,7 @@ import RepoView from './components/RepoView'
 import SettingsModal from './components/SettingsModal'
 import LanguageSwitcher from './components/LanguageSwitcher'
 import ThemeSwitcher from './components/ThemeSwitcher'
+import WindowControls from './components/WindowControls'
 import { useT } from './i18n'
 import { IconCpu, IconClose, IconSettings } from './components/Icons'
 
@@ -36,7 +37,14 @@ export default function App(): JSX.Element {
 
   return (
     <div className="app-shell">
-      <header className="app-topbar">
+      <header
+        className="app-topbar"
+        onDoubleClick={(event) => {
+          const target = event.target as HTMLElement
+          if (target.closest('button, input, select, a, .window-no-drag')) return
+          void window.api.windowControls.toggleMaximize()
+        }}
+      >
         <div className="brand-mark bg-transparent! shadow-none!">
           <img src={appIcon} alt="eGitUI" className="w-full h-full rounded-lg" />
         </div>
@@ -58,7 +66,8 @@ export default function App(): JSX.Element {
         >
           <IconSettings size={13} /> {t('common.settings')}
         </button>
-        <span className="text-[11px] text-slate-500">{t('app.stack')}</span>
+        <span className="text-[11px] text-slate-500 window-no-drag">{t('app.stack')}</span>
+        <WindowControls />
       </header>
 
       {view === 'home' ? <HomeView /> : <RepoView />}

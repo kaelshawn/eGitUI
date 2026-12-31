@@ -3,6 +3,9 @@ import type { Locale } from './store'
 const zh = {
   'common.cancel': '取消',
   'common.close': '关闭',
+  'common.minimize': '最小化',
+  'common.maximize': '最大化',
+  'common.restore': '还原',
   'common.confirm': '确认',
   'common.create': '创建',
   'common.browse': '浏览',
@@ -361,6 +364,9 @@ export type MessageKey = keyof typeof zh
 const en: Record<MessageKey, string> = {
   'common.cancel': 'Cancel',
   'common.close': 'Close',
+  'common.minimize': 'Minimize',
+  'common.maximize': 'Maximize',
+  'common.restore': 'Restore',
   'common.confirm': 'Confirm',
   'common.create': 'Create',
   'common.browse': 'Browse',
@@ -717,6 +723,9 @@ const en: Record<MessageKey, string> = {
 const es: Record<MessageKey, string> = {
   'common.cancel': 'Cancelar',
   'common.close': 'Cerrar',
+  'common.minimize': 'Minimizar',
+  'common.maximize': 'Maximizar',
+  'common.restore': 'Restaurar',
   'common.confirm': 'Confirmar',
   'common.create': 'Crear',
   'common.browse': 'Examinar',

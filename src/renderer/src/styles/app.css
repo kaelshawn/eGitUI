@@ -131,6 +131,89 @@ select {
   flex-direction: column;
   height: 100vh;
   background: radial-gradient(ellipse at 12% -10%, var(--accent-soft), transparent 45%), var(--bg);
+  -webkit-app-region: drag;
+}
+
+.app-topbar,
+.main-tabs,
+.home-hero,
+.repo-layout,
+.repo-sidebar {
+  -webkit-app-region: drag;
+}
+
+/* RSuite portals render outside .app-shell; they must never be drag regions. */
+.rs-modal-wrapper,
+.rs-modal,
+.rs-modal-dialog,
+.rs-modal-backdrop,
+.rs-picker-popup,
+.rs-popover,
+.rs-tooltip,
+.rs-drawer,
+.context-menu,
+.toast {
+  -webkit-app-region: no-drag;
+}
+
+/* Interactive widgets and selectable content must opt out of window dragging. */
+.app-shell button,
+.app-shell input,
+.app-shell textarea,
+.app-shell select,
+.app-shell a,
+.app-shell label,
+.app-shell [role='button'],
+.app-shell [contenteditable='true'],
+.app-shell .window-no-drag,
+.app-shell .rs-modal,
+.app-shell .rs-modal-dialog,
+.app-shell .rs-btn,
+.app-shell .rs-input,
+.app-shell .rs-picker,
+.app-shell .rs-select,
+.app-shell .context-menu,
+.app-shell .toast,
+.app-shell .tree-row,
+.app-shell .file-row,
+.app-shell .recent-row,
+.app-shell .graph-commit-row,
+.app-shell .diff-viewer,
+.app-shell pre,
+.app-shell code {
+  -webkit-app-region: no-drag;
+}
+
+.window-controls {
+  display: flex;
+  align-items: stretch;
+  align-self: stretch;
+  margin-left: auto;
+  margin-right: -18px;
+  flex-shrink: 0;
+  -webkit-app-region: no-drag;
+}
+
+.window-control {
+  width: 46px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.window-control:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.window-control.close:hover {
+  background: #e81123;
+  color: #fff;
 }
 
 .app-topbar {

@@ -20,6 +20,18 @@ const api = {
     ipcRenderer.invoke('merge-tool:launch', { conflict }),
   git: (method: string, args?: Record<string, unknown>) =>
     ipcRenderer.invoke('git:invoke', { method, args }),
+  windowControls: {
+    minimize: () => ipcRenderer.invoke('window:minimize'),
+    toggleMaximize: () => ipcRenderer.invoke('window:toggle-maximize') as Promise<boolean>,
+    close: () => ipcRenderer.invoke('window:close'),
+    isMaximized: () => ipcRenderer.invoke('window:is-maximized') as Promise<boolean>,
+    onMaximizedChange: (callback: (maximized: boolean) => void): (() => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, maximized: boolean): void =>
+        callback(maximized)
+      ipcRenderer.on('window:maximized-changed', listener)
+      return () => ipcRenderer.removeListener('window:maximized-changed', listener)
+    }
+  },
   onGitProgress: (
     callback: (payload: {
       operationId?: number

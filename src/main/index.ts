@@ -3,7 +3,7 @@ import { basename, join } from 'path'
 import { existsSync, statSync, writeFileSync } from 'fs'
 import { electronApp, optimizer } from '@electron-toolkit/utils'
 import Logger from 'electron-log'
-import { createWindow } from './utils/create-window'
+import { createWindow, getMainWindow } from './utils/create-window'
 import {
   MERGE_TOOL_PRESETS,
   detectMergeTool,
@@ -251,6 +251,23 @@ app.whenReady().then(() => {
     } catch (error) {
       return { canceled: true, error: toMessage(error) }
     }
+  })
+
+  ipcMain.handle('window:minimize', () => {
+    getMainWindow()?.minimize()
+  })
+  ipcMain.handle('window:toggle-maximize', () => {
+    const win = getMainWindow()
+    if (!win) return false
+    if (win.isMaximized()) win.unmaximize()
+    else win.maximize()
+    return win.isMaximized()
+  })
+  ipcMain.handle('window:close', () => {
+    getMainWindow()?.close()
+  })
+  ipcMain.handle('window:is-maximized', () => {
+    return Boolean(getMainWindow()?.isMaximized())
   })
 
   ipcMain.handle('settings:get', () => {

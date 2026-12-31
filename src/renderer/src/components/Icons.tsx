@@ -217,3 +217,22 @@ export const IconMoon = ({ size = 16, className }: IconProps): JSX.Element => (
     <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
   </svg>
 )
+
+export const IconMinimize = ({ size = 16, className }: IconProps): JSX.Element => (
+  <svg {...base(size, className)}>
+    <path d="M5 12h14" />
+  </svg>
+)
+
+export const IconMaximize = ({ size = 16, className }: IconProps): JSX.Element => (
+  <svg {...base(size, className)}>
+    <rect x="4" y="4" width="16" height="16" rx="1.5" />
+  </svg>
+)
+
+export const IconRestore = ({ size = 16, className }: IconProps): JSX.Element => (
+  <svg {...base(size, className)}>
+    <rect x="7" y="7" width="13" height="13" rx="1.5" />
+    <path d="M4 16V5a1 1 0 0 1 1-1h11" />
+  </svg>
+)
