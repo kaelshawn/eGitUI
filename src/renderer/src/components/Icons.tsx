@@ -236,3 +236,9 @@ export const IconRestore = ({ size = 16, className }: IconProps): JSX.Element =>
     <path d="M4 16V5a1 1 0 0 1 1-1h11" />
   </svg>
 )
+
+export const IconChevronDown = ({ size = 12, className }: IconProps): JSX.Element => (
+  <svg {...base(size, className)}>
+    <path d="M6 9l6 6 6-6" />
+  </svg>
+)

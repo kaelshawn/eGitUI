@@ -1936,7 +1936,8 @@ namespace GitAddonAPI
 
     std::string Fetch(int repoId, const std::string &remoteName,
                       const std::string &username, const std::string &password,
-                      const ProxyConfig &proxy, const ProgressReporter &progress)
+                      const ProxyConfig &proxy, const ProgressReporter &progress,
+                      bool prune)
     {
         std::string path = GetRepositoryManager().Path(repoId);
         if (path.empty()) throw std::runtime_error("Repository not found");
@@ -1953,6 +1954,8 @@ namespace GitAddonAPI
             Check(git_fetch_options_init(&opts, GIT_FETCH_OPTIONS_VERSION), "fetch options init");
             SetupCallbacks(opts.callbacks, ctx);
             ApplyProxy(opts.proxy_opts, proxy);
+            opts.prune = prune ? GIT_FETCH_PRUNE : GIT_FETCH_PRUNE_UNSPECIFIED;
+            if (prune && progress) progress(-1, -1, "Pruning stale remote-tracking refs");
             if (git_remote_fetch(remote, nullptr, &opts, "fetch") < 0) {
                 throw std::runtime_error(NetworkError("Fetch failed", ctx));
             }

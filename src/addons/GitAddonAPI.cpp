@@ -479,9 +479,10 @@ namespace GitAddonAPI
                 auto remote = GetString(opts, "remote");
                 auto username = GetString(opts, "username");
                 auto password = GetString(opts, "password");
+                auto prune = GetBool(opts, "prune", false);
                 auto proxy = GetProxyConfig(opts);
-                return [repoId, remote, username, password, proxy](const ProgressReporter &progress) {
-                    return Fetch(repoId, remote, username, password, proxy, progress);
+                return [repoId, remote, username, password, prune, proxy](const ProgressReporter &progress) {
+                    return Fetch(repoId, remote, username, password, proxy, progress, prune);
                 };
             });
         }));

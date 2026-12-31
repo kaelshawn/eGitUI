@@ -19,6 +19,7 @@ import {
   IconBack,
   IconBranch,
   IconChanges,
+  IconChevronDown,
   IconDiff,
   IconFetch,
   IconHistory,
@@ -38,6 +39,8 @@ export default function RepoView(): JSX.Element | null {
   const graph = useAppStore((s) => s.graph)
   const highlightedBranch = useAppStore((s) => s.highlightedBranch)
   const setHighlightedBranch = useAppStore((s) => s.setHighlightedBranch)
+  const activeRemote = useAppStore((s) => s.activeRemote)
+  const setActiveRemote = useAppStore((s) => s.setActiveRemote)
   const renameBranch = useAppStore((s) => s.renameBranch)
   const cherryPick = useAppStore((s) => s.cherryPick)
   const resetToCommit = useAppStore((s) => s.resetToCommit)
@@ -86,7 +89,11 @@ export default function RepoView(): JSX.Element | null {
   const [createFromCheckout, setCreateFromCheckout] = useState(true)
   const [resetTarget, setResetTarget] = useState<string | null>(null)
   const [resetMode, setResetMode] = useState<'soft' | 'mixed' | 'hard'>('mixed')
-  const [authRetry, setAuthRetry] = useState<'fetch' | 'pull' | 'push'>('push')
+  const [authRetry, setAuthRetry] = useState<{
+    action: 'fetch' | 'pull' | 'push'
+    remote?: string
+    prune?: boolean
+  }>({ action: 'push' })
   const { menu, open: openMenu, close: closeMenu } = useContextMenu()
   const t = useT()
 
@@ -100,9 +107,73 @@ export default function RepoView(): JSX.Element | null {
   const localBranches = branches.filter((b) => !b.isRemote)
   const remoteBranches = branches.filter((b) => b.isRemote)
   const remotes = repo.remotes || []
+  const selectedRemote =
+    (activeRemote && remotes.some((r) => r.name === activeRemote)
+      ? activeRemote
+      : remotes.find((r) => r.name === 'origin')?.name || remotes[0]?.name) || ''
+  const multipleRemotes = remotes.length > 1
   const totalChanges = status.staged + status.unstaged
   const hasRemote = remotes.length > 0
   const isBusy = Boolean(busy)
+
+  const triggerFetch = (remote?: string, prune = false): void => {
+    const target = remote || selectedRemote
+    setAuthRetry({ action: 'fetch', remote: target, prune })
+    void fetch({ remote: target, prune })
+  }
+
+  const triggerPull = (remote?: string): void => {
+    const target = remote || selectedRemote
+    setAuthRetry({ action: 'pull', remote: target })
+    void pull(target)
+  }
+
+  const triggerPush = (remote?: string): void => {
+    const target = remote || selectedRemote
+    setAuthRetry({ action: 'push', remote: target })
+    void push(target)
+  }
+
+  const openRemoteSelectorMenu = (event: MouseEvent): void => {
+    openMenu(
+      event,
+      remotes.map((r) => ({
+        label: r.name,
+        selected: r.name === selectedRemote,
+        onClick: () => setActiveRemote(r.name)
+      }))
+    )
+  }
+
+  const openRemoteActionMenu = (event: MouseEvent, action: 'fetch' | 'pull' | 'push'): void => {
+    openMenu(
+      event,
+      remotes.map((r) => ({
+        label: r.name,
+        selected: r.name === selectedRemote,
+        onClick: () => {
+          setActiveRemote(r.name)
+          if (action === 'fetch') triggerFetch(r.name)
+          else if (action === 'pull') triggerPull(r.name)
+          else triggerPush(r.name)
+        }
+      }))
+    )
+  }
+
+  const openRemoteContextMenu = (event: MouseEvent, name: string): void => {
+    if (isBusy) return
+    openMenu(event, [
+      { label: `${t('repo.fetch')} (${name})`, onClick: () => triggerFetch(name) },
+      { label: `${t('repo.menuFetchPrune')} (${name})`, onClick: () => triggerFetch(name, true) },
+      {
+        label: t('repo.menuSetActiveRemote'),
+        selected: name === selectedRemote,
+        divider: true,
+        onClick: () => setActiveRemote(name)
+      }
+    ])
+  }
 
   const openBranchMenu = (event: MouseEvent, name: string, isRemote: boolean): void => {
     if (isBusy) return
@@ -262,44 +333,84 @@ export default function RepoView(): JSX.Element | null {
         </div>
 
         <div className="ml-auto flex items-center gap-2 shrink-0">
-          <button
-            className="toolbar-btn"
-            onClick={() => {
-              setAuthRetry('fetch')
-              void fetch()
-            }}
-            disabled={isBusy || !hasRemote}
-          >
-            <IconFetch size={14} /> {t('repo.fetch')}
-          </button>
-          <button
-            className="toolbar-btn"
-            onClick={() => {
-              setAuthRetry('pull')
-              void pull()
-            }}
-            disabled={isBusy || !hasRemote}
-          >
-            <IconPull size={14} /> {t('repo.pull')}
-            {status.behind > 0 && (
-              <span className="text-[10px] bg-amber-500/20 text-amber-300 px-1.5 rounded-full">
-                {status.behind}
-              </span>
+          {hasRemote && (
+            <button
+              className="toolbar-btn remote-selector"
+              onClick={openRemoteSelectorMenu}
+              disabled={isBusy}
+              title={t('repo.remoteSelector')}
+              data-remote-selector
+            >
+              <IconRemote size={12} />
+              <span className="max-w-[110px] truncate">{selectedRemote}</span>
+              <IconChevronDown size={11} />
+            </button>
+          )}
+          <div className="toolbar-split">
+            <button
+              className="toolbar-btn toolbar-split-main"
+              onClick={() => triggerFetch()}
+              disabled={isBusy || !hasRemote}
+            >
+              <IconFetch size={14} /> {t('repo.fetch')}
+            </button>
+            {multipleRemotes && (
+              <button
+                className="toolbar-btn toolbar-split-caret"
+                onClick={(e) => openRemoteActionMenu(e, 'fetch')}
+                disabled={isBusy}
+                title={t('repo.remoteSelector')}
+              >
+                <IconChevronDown size={11} />
+              </button>
             )}
-          </button>
-          <button
-            className="toolbar-btn primary"
-            onClick={() => {
-              setAuthRetry('push')
-              void push()
-            }}
-            disabled={isBusy || !hasRemote}
-          >
-            <IconPush size={14} /> {t('repo.push')}
-            {status.ahead > 0 && (
-              <span className="text-[10px] bg-white/20 px-1.5 rounded-full">{status.ahead}</span>
+          </div>
+          <div className="toolbar-split">
+            <button
+              className="toolbar-btn toolbar-split-main"
+              onClick={() => triggerPull()}
+              disabled={isBusy || !hasRemote}
+            >
+              <IconPull size={14} /> {t('repo.pull')}
+              {status.behind > 0 && (
+                <span className="text-[10px] bg-amber-500/20 text-amber-300 px-1.5 rounded-full">
+                  {status.behind}
+                </span>
+              )}
+            </button>
+            {multipleRemotes && (
+              <button
+                className="toolbar-btn toolbar-split-caret"
+                onClick={(e) => openRemoteActionMenu(e, 'pull')}
+                disabled={isBusy}
+                title={t('repo.remoteSelector')}
+              >
+                <IconChevronDown size={11} />
+              </button>
             )}
-          </button>
+          </div>
+          <div className="toolbar-split">
+            <button
+              className="toolbar-btn primary toolbar-split-main"
+              onClick={() => triggerPush()}
+              disabled={isBusy || !hasRemote}
+            >
+              <IconPush size={14} /> {t('repo.push')}
+              {status.ahead > 0 && (
+                <span className="text-[10px] bg-white/20 px-1.5 rounded-full">{status.ahead}</span>
+              )}
+            </button>
+            {multipleRemotes && (
+              <button
+                className="toolbar-btn primary toolbar-split-caret"
+                onClick={(e) => openRemoteActionMenu(e, 'push')}
+                disabled={isBusy}
+                title={t('repo.remoteSelector')}
+              >
+                <IconChevronDown size={11} />
+              </button>
+            )}
+          </div>
           <button
             className="toolbar-btn !px-2"
             onClick={() => void refresh()}
@@ -436,9 +547,26 @@ export default function RepoView(): JSX.Element | null {
               <div className="text-[11px] text-slate-600 px-2 py-2">{t('repo.noRemotes')}</div>
             ) : (
               remotes.map((r) => (
-                <div key={r.name} className="px-2 py-2 rounded-md hover:bg-slate-800/60">
+                <div
+                  key={r.name}
+                  className={`px-2 py-2 rounded-md cursor-pointer ${
+                    r.name === selectedRemote
+                      ? 'bg-blue-500/10 hover:bg-blue-500/15'
+                      : 'hover:bg-slate-800/60'
+                  }`}
+                  onClick={() => setActiveRemote(r.name)}
+                  onContextMenu={(e) => openRemoteContextMenu(e, r.name)}
+                  title={`${r.name} — ${r.url}`}
+                >
                   <div className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
-                    <IconRemote size={12} className="text-slate-500" /> {r.name}
+                    <IconRemote
+                      size={12}
+                      className={r.name === selectedRemote ? 'text-blue-400' : 'text-slate-500'}
+                    />
+                    <span className="truncate flex-1">{r.name}</span>
+                    {r.name === selectedRemote && (
+                      <span className="text-[9px] text-blue-400">ACTIVE</span>
+                    )}
                   </div>
                   <div
                     className="text-[10px] text-slate-500 mono truncate mt-0.5 pl-4"
@@ -770,9 +898,9 @@ export default function RepoView(): JSX.Element | null {
           onClose={dismissAuthRequired}
           onSubmit={(credentials) => {
             setRemoteCredentials(credentials)
-            if (authRetry === 'fetch') void fetch()
-            else if (authRetry === 'pull') void pull()
-            else void push()
+            if (authRetry.action === 'fetch') void fetch({ remote: authRetry.remote, prune: authRetry.prune })
+            else if (authRetry.action === 'pull') void pull(authRetry.remote)
+            else void push(authRetry.remote)
           }}
         />
       )}

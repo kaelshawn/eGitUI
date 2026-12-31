@@ -6,6 +6,7 @@ export interface ContextMenuItem {
   disabled?: boolean
   danger?: boolean
   divider?: boolean
+  selected?: boolean
 }
 
 export interface ContextMenuState {
@@ -39,19 +40,22 @@ export default function ContextMenu({
           <button
             type="button"
             disabled={item.disabled}
-            className={`w-full text-left px-3 py-1.5 text-xs rounded transition-colors ${
+            className={`w-full text-left px-3 py-1.5 text-xs rounded transition-colors flex items-center gap-1.5 ${
               item.disabled
                 ? 'text-slate-600 cursor-not-allowed'
                 : item.danger
                   ? 'text-red-300 hover:bg-red-500/15'
-                  : 'text-slate-200 hover:bg-blue-500/15 hover:text-blue-200'
+                  : item.selected
+                    ? 'text-blue-300 bg-blue-500/10 hover:bg-blue-500/20'
+                    : 'text-slate-200 hover:bg-blue-500/15 hover:text-blue-200'
             }`}
             onClick={() => {
               onClose()
               item.onClick()
             }}
           >
-            {item.label}
+            {item.selected && <span className="text-blue-400 shrink-0">✓</span>}
+            <span className="truncate">{item.label}</span>
           </button>
         </div>
       ))}

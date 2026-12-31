@@ -500,6 +500,33 @@ select {
   background: var(--accent-hover);
 }
 
+.remote-selector {
+  padding: 0 9px;
+  max-height: 30px;
+  color: var(--text-muted);
+}
+
+.toolbar-split {
+  display: inline-flex;
+  align-items: stretch;
+}
+
+.toolbar-split .toolbar-split-main {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.toolbar-split .toolbar-split-caret {
+  padding: 0 6px;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  border-left: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.toolbar-split .toolbar-btn.primary + .toolbar-btn.primary {
+  border-left-color: rgba(255, 255, 255, 0.22);
+}
+
 /* Tabs */
 .main-tabs {
   display: flex;

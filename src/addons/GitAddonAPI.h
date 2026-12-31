@@ -124,7 +124,8 @@ namespace GitAddonAPI
                       bool chunked = false);
     std::string Fetch(int repoId, const std::string &remoteName,
                       const std::string &username, const std::string &password,
-                      const ProxyConfig &proxy, const ProgressReporter &progress);
+                      const ProxyConfig &proxy, const ProgressReporter &progress,
+                      bool prune = false);
     std::string Pull(int repoId, const std::string &remoteName, const std::string &branchName,
                      const std::string &username, const std::string &password,
                      const ProxyConfig &proxy, const ProgressReporter &progress);

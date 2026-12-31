@@ -101,6 +101,7 @@ interface AppState {
   stashes: GitStash[]
   conflicts: GitConflicts
   highlightedBranch: string | null
+  activeRemote: string | null
   remoteCredentials: { username: string; password: string } | null
   authRequired: boolean
   authErrorKind: 'forbidden' | 'unauthorized' | null
@@ -113,6 +114,7 @@ interface AppState {
   openSettings: (tab?: 'merge' | 'proxy') => void
   closeSettings: () => void
   setHighlightedBranch: (name: string | null) => void
+  setActiveRemote: (name: string | null) => void
   loadSettings: () => Promise<void>
   saveSettings: (patch: Partial<AppSettings>) => Promise<boolean>
   loadStashes: () => Promise<void>
@@ -138,7 +140,7 @@ interface AppState {
   renameBranch: (oldName: string, newName: string) => Promise<boolean>
   cherryPick: (oid: string) => Promise<boolean>
   resetToCommit: (oid: string, mode: 'soft' | 'mixed' | 'hard') => Promise<boolean>
-  pushBranch: (branch: string) => Promise<boolean>
+  pushBranch: (branch: string, remote?: string) => Promise<boolean>
   deleteBranch: (name: string) => Promise<boolean>
   addRemote: (name: string, url: string) => Promise<boolean>
   clone: (opts: {
@@ -151,9 +153,9 @@ interface AppState {
     chunked?: boolean
   }) => Promise<boolean>
   clearCloneLogs: () => void
-  fetch: () => Promise<void>
-  pull: () => Promise<void>
-  push: () => Promise<void>
+  fetch: (opts?: { remote?: string; prune?: boolean }) => Promise<void>
+  pull: (remote?: string) => Promise<void>
+  push: (remote?: string) => Promise<void>
 
   analyzeCheckout: (target: string) => Promise<CheckoutAnalysis | null>
   analyzeMerge: (source: string) => Promise<MergeAnalysis | null>
@@ -241,6 +243,15 @@ export const useAppStore = create<AppState>((set, get) => {
     return credentials ? { username: credentials.username, password: credentials.password } : {}
   }
 
+  const resolveRemote = (remote?: string): string => {
+    const names = (get().repo?.remotes || []).map((item) => item.name)
+    if (remote && names.includes(remote)) return remote
+    const active = get().activeRemote
+    if (active && names.includes(active)) return active
+    if (names.includes('origin')) return 'origin'
+    return names[0] || ''
+  }
+
   return {
     view: 'home',
     recent: loadRecent(),
@@ -269,6 +280,7 @@ export const useAppStore = create<AppState>((set, get) => {
     stashes: [],
     conflicts: { inMerge: false, files: [] },
     highlightedBranch: null,
+    activeRemote: null,
     remoteCredentials: null,
     authRequired: false,
     authErrorKind: null,
@@ -324,6 +336,7 @@ export const useAppStore = create<AppState>((set, get) => {
     openSettings: (tab = 'proxy') => set({ settingsOpen: true, settingsTab: tab }),
     closeSettings: () => set({ settingsOpen: false }),
     setHighlightedBranch: (name) => set({ highlightedBranch: name }),
+    setActiveRemote: (name) => set({ activeRemote: name }),
 
     notify: (type, message) => {
       set({ toast: { id: ++toastSeq, type, message } })
@@ -399,6 +412,7 @@ export const useAppStore = create<AppState>((set, get) => {
         commits: [],
         graph: { headOid: '', commits: [] },
         highlightedBranch: null,
+        activeRemote: null,
         diff: emptyDiff,
         commitMessage: '',
         activeTab: 'changes',
@@ -635,12 +649,13 @@ export const useAppStore = create<AppState>((set, get) => {
       return true
     },
 
-    pushBranch: async (branch) => {
+    pushBranch: async (branch, remote) => {
       const repo = get().repo
       if (!repo) return false
       const result = await run('pushing branch', 'push', {
         repoId: repo.repoId,
         branch,
+        remote: resolveRemote(remote),
         ...authArgs()
       })
       if (!result) return false
@@ -705,22 +720,34 @@ export const useAppStore = create<AppState>((set, get) => {
       return get().openRepository(result.path)
     },
 
-    fetch: async () => {
+    fetch: async (opts = {}) => {
       const repo = get().repo
       if (!repo) return
-      const result = await run('fetching', 'fetch', { repoId: repo.repoId, ...authArgs() })
+      const remote = resolveRemote(opts.remote)
+      const result = await run('fetching', 'fetch', {
+        repoId: repo.repoId,
+        remote,
+        prune: Boolean(opts.prune),
+        ...authArgs()
+      })
       if (result) {
         set({ authRequired: false, authErrorKind: null })
         await get().refresh()
-        get().notify('success', t('repo.notifyFetched'))
+        get().notify(
+          'success',
+          opts.prune
+            ? t('repo.notifyFetchedPrune', { remote })
+            : t('repo.notifyFetched', { remote })
+        )
       }
     },
 
-    pull: async () => {
+    pull: async (remote) => {
       const repo = get().repo
       if (!repo) return
       const result = await run<{ status: string }>('pulling', 'pull', {
         repoId: repo.repoId,
+        remote: resolveRemote(remote),
         ...authArgs()
       })
       if (result) {
@@ -730,10 +757,14 @@ export const useAppStore = create<AppState>((set, get) => {
       }
     },
 
-    push: async () => {
+    push: async (remote) => {
       const repo = get().repo
       if (!repo) return
-      const result = await run('pushing', 'push', { repoId: repo.repoId, ...authArgs() })
+      const result = await run('pushing', 'push', {
+        repoId: repo.repoId,
+        remote: resolveRemote(remote),
+        ...authArgs()
+      })
       if (result) {
         set({ authRequired: false, authErrorKind: null })
         await get().refresh()
