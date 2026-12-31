@@ -2,6 +2,10 @@
 
 基于 Electron、React、TypeScript、TailwindCSS、Zustand、RSuite 构建的简洁 Git 客户端。所有 Git 操作均由**主进程调用 C++ Native Addon（node-addon-api + CMake.js + libgit2）**完成，不依赖外部 `git` 命令行。
 
+- GitHub 地址：https://github.com/kaelshawn/eGitUI
+- 国内 Gitee 地址：https://gitee.com/carlininus/e-git-ui
+- [English documentation](README.md)
+
 ## 功能
 
 - 克隆远程仓库（HTTPS / SSH / 本地路径，支持认证、详细日志与可选递归克隆子模块；日志面板默认展开、自动滚动、可手动收起）
@@ -29,6 +33,20 @@
 - 多语言切换：顶栏语言选择器支持 **中文 / English / Español**，覆盖主页、仓库工具栏、Changes、Diff、History、Branches、Checkout、Clone、Settings、右键菜单与操作提示；选择后即时生效并持久化到 `localStorage`（`egitui.locale`）
 - 主题切换：顶栏提供 **亮色 / 暗色** 主题开关，基于 CSS 变量 + Tailwind 令牌映射 + RSuite `CustomProvider`，切换即时生效并持久化到 `localStorage`（`egitui.theme`），默认暗色
 - 无边框窗口：隐藏 Electron 原生标题栏（`frame: false`），顶栏右侧自绘最小化 / 最大化（还原）/ 关闭按钮，双击顶栏空白处可切换最大化；点击界面空白区域可拖动窗口，按钮、输入框、列表行、弹窗等交互元素自动排除拖动区域
+
+## 界面截图
+
+### 首页 — 暗色主题
+![eGitUI 首页暗色主题](screenshots/demo-home-dark.png)
+
+### 首页 — 亮色主题
+![eGitUI 首页亮色主题](screenshots/demo-home-light.png)
+
+### 仓库 — 文件改动
+![eGitUI 仓库改动视图](screenshots/demo-repo-changes.png)
+
+### 仓库 — 提交历史拓扑图
+![eGitUI 提交历史分支拓扑图](screenshots/demo-repo-history.png)
 
 ## 架构
 

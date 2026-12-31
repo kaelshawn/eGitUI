@@ -4,6 +4,9 @@ A clean, minimal Git client built with Electron, React, TypeScript, TailwindCSS,
 
 [Chinese documentation](README-cn.md)
 
+- GitHub: https://github.com/kaelshawn/eGitUI
+- Gitee (China mirror): https://gitee.com/carlininus/e-git-ui
+
 ## Features
 
 - Clone remote repositories (HTTPS / SSH / local path, with authentication, detailed logs, and optional recursive submodule cloning; the log panel is expanded by default, auto-scrolls, and can be collapsed)
@@ -31,6 +34,20 @@ A clean, minimal Git client built with Electron, React, TypeScript, TailwindCSS,
 - Language switcher: top-bar selector for **Chinese / English / Spanish**, covering Home, repository toolbar, Changes, Diff, History, Branches, Checkout, Clone, Settings, context menus, and notifications; takes effect immediately and persists to `localStorage` (`egitui.locale`)
 - Theme switcher: top-bar **Light / Dark** toggle built on CSS variables + Tailwind token overrides + RSuite `CustomProvider`; takes effect immediately and persists to `localStorage` (`egitui.theme`), defaulting to dark
 - Frameless window: hides Electron's native title bar (`frame: false`) and draws custom minimize / maximize (restore) / close buttons on the right of the top bar; double-clicking blank space in the top bar toggles maximize. Click blank areas anywhere in the UI to drag the window; buttons, inputs, list rows, modals, and other interactive elements are excluded from the drag region
+
+## Screenshots
+
+### Home — Dark theme
+![eGitUI home in dark theme](screenshots/demo-home-dark.png)
+
+### Home — Light theme
+![eGitUI home in light theme](screenshots/demo-home-light.png)
+
+### Repository — Changes
+![eGitUI repository changes view](screenshots/demo-repo-changes.png)
+
+### Repository — History topology
+![eGitUI commit history topology graph](screenshots/demo-repo-history.png)
 
 ## Architecture
 
